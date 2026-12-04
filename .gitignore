@@ -6,6 +6,15 @@
 results/
 traces/
 *.jsonl.log
+# 标注脚本的可再生输出
+eval/labels.csv
+
+# 本地文档与索引
+# 索引可随时用 src.build_index 重建，且体积随资料增长，不入库
+data/index/
+# 用户自己放入的资料默认不入库，只保留目录占位
+data/docs/*
+!data/docs/.gitkeep
 
 # Python
 __pycache__/

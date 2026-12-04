@@ -1,7 +1,12 @@
-# 运行时依赖（mock 后端无需任何第三方包即可跑通）
+# 运行时依赖
 openai>=1.0.0          # OpenAI 兼容客户端，DeepSeek / Qwen / GLM 均走此接口
 python-dotenv>=1.0.0   # 读取 .env 配置
 jsonschema>=4.0.0      # 工具参数校验（缺失时代码自动降级为轻量校验）
+
+# 文档检索依赖
+jieba>=0.42.1          # 中文分词（缺失时退化为字符二元组，检索质量下降）
+python-docx>=1.1.0     # 解析 .docx
+pypdf>=4.0.0           # 解析文本型 .pdf
 
 # 开发依赖
 pytest>=7.0.0
