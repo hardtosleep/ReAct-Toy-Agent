@@ -1,6 +1,6 @@
-"""Prompt 管理：模板加载、工具清单注入、历史渲染。
+"""Prompt 管理：模板加载、工具清单注入、知识库状态、历史渲染。
 
-顺序固定为：system（角色 + 协议 + 工具清单）→ few-shot → 当前状态。
+顺序固定为：system（角色 + 协议 + 工具清单 + 知识库状态）→ few-shot → 当前状态。
 固定顺序的价值是可定位：出问题时能确定是哪一段导致的。
 """
 from __future__ import annotations
@@ -43,11 +43,26 @@ def render_state(state) -> str:
     return "\n".join(lines)
 
 
-def build_messages(state, registry, use_few_shot: bool = True) -> list[dict]:
+def render_index_status(retriever, index_error: str = "") -> str:
+    """把知识库状态告知模型。为空时明确说不可用，避免它假装检索过。"""
+    if retriever is None or len(retriever) == 0:
+        reason = index_error or "索引为空"
+        return (
+            "## 知识库状态\n"
+            f"不可用（{reason}）。此时不要调用 search_docs，也不要声称查阅过资料；"
+            "涉及资料内容的问题要直接说明无法访问知识库。"
+        )
+    return "## 知识库状态\n" + retriever.describe()
+
+
+def build_messages(state, registry, use_few_shot: bool = True,
+                   retriever=None, index_error: str = "") -> list[dict]:
     system = (
         load_system_prompt()
         + "\n\n## 可用工具\n"
         + registry.describe()
+        + "\n\n"
+        + render_index_status(retriever, index_error)
         + "\n\n再次强调：只返回一个 JSON 对象。"
     )
     messages: list[dict] = [{"role": "system", "content": system}]
