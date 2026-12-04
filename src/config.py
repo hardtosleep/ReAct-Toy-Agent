@@ -21,6 +21,18 @@ class Config:
     max_retries: int = 2
     trace_dir: str = "traces"
 
+    # 文档检索（RAG）
+    docs_dir: str = "data/docs"
+    index_dir: str = "data/index"
+    top_k: int = 5
+    max_top_k: int = 10
+    context_window: int = 1
+    chunk_size: int = 500
+    chunk_overlap: int = 80
+
+    # 演示工具（weather_mock）默认开启，关闭后工具集只剩检索与计算
+    include_demo_tools: bool = True
+
     def validate(self) -> None:
         """真实后端必须给齐三项配置，缺失时立刻报错而不是跑到一半崩。"""
         if self.backend == "openai":
@@ -40,6 +52,12 @@ class Config:
                 )
         if self.max_steps < 1:
             raise ValueError("MAX_STEPS 必须 >= 1")
+        if not 1 <= self.top_k <= self.max_top_k:
+            raise ValueError(f"TOP_K 必须在 1..{self.max_top_k} 之间，当前值：{self.top_k}")
+        if self.chunk_size < 80:
+            raise ValueError("CHUNK_SIZE 过小（<80），切出的片段没有检索价值")
+        if not 0 <= self.chunk_overlap <= self.chunk_size // 2:
+            raise ValueError("CHUNK_OVERLAP 必须在 0..CHUNK_SIZE/2 之间")
 
 
 def _get_float(key: str, default: float) -> float:
@@ -62,6 +80,13 @@ def _get_int(key: str, default: int) -> int:
         raise ValueError(f"{key} 必须是整数，当前值：{raw!r}") from exc
 
 
+def _get_bool(key: str, default: bool) -> bool:
+    raw = os.getenv(key, "").strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
 def load_config(load_env_file: bool = True) -> Config:
     if load_env_file:
         try:
@@ -82,6 +107,14 @@ def load_config(load_env_file: bool = True) -> Config:
         request_timeout=_get_int("REQUEST_TIMEOUT", 30),
         max_retries=_get_int("MAX_RETRIES", 2),
         trace_dir=os.getenv("TRACE_DIR", "traces").strip() or "traces",
+        docs_dir=os.getenv("DOCS_DIR", "data/docs").strip() or "data/docs",
+        index_dir=os.getenv("INDEX_DIR", "data/index").strip() or "data/index",
+        top_k=_get_int("TOP_K", 5),
+        max_top_k=_get_int("MAX_TOP_K", 10),
+        context_window=_get_int("CONTEXT_WINDOW", 1),
+        chunk_size=_get_int("CHUNK_SIZE", 500),
+        chunk_overlap=_get_int("CHUNK_OVERLAP", 80),
+        include_demo_tools=_get_bool("ENABLE_DEMO_TOOLS", True),
     )
     cfg.validate()
     return cfg

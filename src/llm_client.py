@@ -50,6 +50,55 @@ def _last_observation(messages: list[dict]) -> str:
     return found[-1].strip() if found else ""
 
 
+# 触发文档检索的问题线索。仅用于 mock 后端模拟「先查资料」的行为，
+# 真实模型由 prompts/system_react.md 的规则约束，不依赖这张词表。
+DOC_HINTS = (
+    "资料", "文档", "知识库", "提交", "要求", "格式", "索引", "检索",
+    "项目", "规范", "来源", "ReAct", "Agent", "是什么", "介绍",
+    "工具", "哪些", "哪几", "条件", "作用", "支持", "更新", "含义", "怎么用",
+)
+
+# mock 专用：模拟「资料不足时如实说明」。真实模型是否肯认输由评测观察，不靠关键词。
+NO_ANSWER_HINTS = ("向量", "embedding", "OCR", "GPU", "微调")
+
+
+def _doc_answer(question: str, observation: str) -> dict:
+    """把 search_docs / read_context 的返回整理成带来源标记的答案。"""
+    if any(k in question for k in NO_ANSWER_HINTS):
+        return {"thought": "检索到的内容无法支撑这个问题。",
+                "final_answer": "资料中未找到相关内容，建议补充文档或更换关键词。"}
+
+    payload = None
+    try:
+        payload = json.loads(observation)
+    except (json.JSONDecodeError, TypeError):
+        payload = None
+
+    items = []
+    if isinstance(payload, dict):
+        items = payload.get("results") or payload.get("chunks") or []
+
+    if not items:
+        return {"thought": "检索没有命中片段，不能凭空补全资料内容。",
+                "final_answer": "资料中未找到相关内容，建议补充文档或更换关键词。"}
+
+    texts, ids = [], []
+    for item in items[:3]:
+        text = str(item.get("text", "")).replace("\n", " ").strip()
+        if len(text) > 120:
+            text = text[:120] + "…"
+        if text:
+            texts.append(text)
+        source_id = item.get("source_id")
+        if source_id:
+            ids.append(source_id)
+
+    answer = "根据资料：" + "；".join(texts)
+    if ids:
+        answer += " " + "".join(f"[{sid}]" for sid in ids)
+    return {"thought": "检索到相关片段，据此作答并标注来源。", "final_answer": answer}
+
+
 def _mock_reply(messages: list[dict]) -> str:
     """按关键词返回结构化决策，让离线 demo 能完整走完 ReAct 循环。"""
     question = _extract(messages, r"【问题】\s*(.+)")
@@ -94,11 +143,11 @@ def _mock_reply(messages: list[dict]) -> str:
                          "action_input": {"expression": expression}})
         return dump({"thought": "拿到计算结果。", "final_answer": f"结果是 {observation}"})
 
-    if any(k in question for k in ("ReAct", "Agent", "工具调用", "是什么", "介绍")):
+    if any(k in question for k in DOC_HINTS):
         if steps == 0:
-            return dump({"thought": "先检索本地知识库。", "action": "search_mock",
-                         "action_input": {"query": question[:20]}})
-        return dump({"thought": "检索到背景资料，可以回答。", "final_answer": observation})
+            return dump({"thought": "这是资料性问题，先检索本地文档。", "action": "search_docs",
+                         "action_input": {"query": question, "top_k": 3}})
+        return dump(_doc_answer(question, observation))
 
     # 兜底：不做任何工具调用直接作答，刻意复现「过早收敛」失败模式
     return dump({"thought": "这个问题我可以直接回答。",

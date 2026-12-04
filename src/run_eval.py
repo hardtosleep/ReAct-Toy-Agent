@@ -1,7 +1,9 @@
 """批量评测入口：跑测试集、判定对错、产出 CSV 与汇总表。
 
-判定规则：答案包含题目的全部 expect_keywords 记为答对。
-这是最粗但最可复现的判定方式；第 2 周可按类别细分（数值比对、工具选择比对）。
+判定规则：
+1. 对错：答案包含题目的全部 expect_keywords 记为答对。最粗但最可复现。
+2. 来源：题目标注 require_source=true 时，答案必须至少带一个真实存在的来源编号。
+   编号是否真实由 CitationRegistry 校验，模型自己写的编号骗不过这一关。
 """
 from __future__ import annotations
 
@@ -41,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=None, help="只跑前 N 题（冒烟用）")
     parser.add_argument("--max-steps", type=int, default=None, help="覆盖 MAX_STEPS")
     parser.add_argument("--mock", action="store_true", help="强制离线 mock 后端")
+    parser.add_argument("--index-dir", default=None, help="覆盖索引目录")
     parser.add_argument("--no-few-shot", action="store_true", help="关闭 few-shot（消融 A4）")
     args = parser.parse_args(argv)
 
@@ -49,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg.backend = "mock"
     if args.max_steps is not None:
         cfg.max_steps = args.max_steps
+    if args.index_dir:
+        cfg.index_dir = args.index_dir
 
     dataset = load_dataset(args.dataset)
     if args.limit:
@@ -58,9 +63,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     agent = Agent(cfg=cfg, use_few_shot=not args.no_few_shot)
+    if agent.retriever is None:
+        print(f"[提示] 知识库不可用：{agent.index_error}", file=sys.stderr)
+
     records = []
     for index, item in enumerate(dataset, 1):
         result = agent.run(item["question"], question_id=item.get("id", str(index)))
+        require_source = bool(item.get("require_source"))
         record = {
             "id": item.get("id", str(index)),
             "category": item.get("category", ""),
@@ -69,6 +78,12 @@ def main(argv: list[str] | None = None) -> int:
             "correct": is_correct(item, result.answer),
             "success": result.success,
             "steps": result.steps,
+            "retrieval_count": result.retrieval_count,
+            "source_count": len(result.sources),
+            "source_ids": ";".join(s["source_id"] for s in result.sources),
+            "require_source": require_source,
+            "citation_ok": (not require_source) or bool(result.sources),
+            "invalid_citations": ";".join(result.invalid_citations),
             "termination_reason": result.termination_reason,
             "prompt_tokens": result.prompt_tokens,
             "completion_tokens": result.completion_tokens,
@@ -77,8 +92,9 @@ def main(argv: list[str] | None = None) -> int:
         }
         records.append(record)
         mark = "OK " if record["correct"] else "ERR"
+        cite = f"来源 {record['source_count']}" if require_source else ""
         print(f"[{index}/{len(dataset)}] {mark} {record['id']} | {record['termination_reason']} "
-              f"| 步数 {record['steps']} | {item['question'][:30]}")
+              f"| 步数 {record['steps']} | {cite} | {item['question'][:26]}")
 
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
