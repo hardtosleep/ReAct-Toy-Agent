@@ -46,9 +46,35 @@ def test_mock_weather_second_step():
     assert "18" in payload["final_answer"]
 
 
-def test_mock_concept_uses_search():
-    payload = json.loads(MockLLMClient().chat(_messages("ReAct 是什么？")).text)
-    assert payload["action"] == "search_mock"
+def test_mock_doc_question_uses_search_docs():
+    payload = json.loads(MockLLMClient().chat(_messages("项目需要提交哪些内容？")).text)
+    assert payload["action"] == "search_docs"
+    assert payload["action_input"]["query"]
+
+
+def test_mock_doc_answer_carries_citation():
+    observation = json.dumps({
+        "ok": True,
+        "results": [{
+            "source_id": "S1", "chunk_id": "d01-c001", "document": "a.md",
+            "section": "提交要求", "score": 3.2,
+            "text": "需要提交公开仓库链接与组员名单。",
+        }],
+    }, ensure_ascii=False)
+    payload = json.loads(
+        MockLLMClient().chat(_messages("项目需要提交哪些内容？", steps=1, observation=observation)).text
+    )
+    assert "final_answer" in payload
+    assert "[S1]" in payload["final_answer"]
+    assert "组员名单" in payload["final_answer"]
+
+
+def test_mock_reports_missing_material_when_no_hit():
+    observation = json.dumps({"ok": True, "results": [], "message": "未检索到相关片段。"}, ensure_ascii=False)
+    payload = json.loads(
+        MockLLMClient().chat(_messages("项目需要提交哪些内容？", steps=1, observation=observation)).text
+    )
+    assert "未找到" in payload["final_answer"]
 
 
 def test_mock_arithmetic_uses_calculator():

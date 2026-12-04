@@ -1,5 +1,6 @@
-"""循环与解析单测：四类终止条件、格式容错、完整 mock 闭环。"""
+"""循环与解析单测：四类终止条件、格式容错、检索闭环、来源校验。"""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -48,8 +49,31 @@ class FencedLLM:
         return LLMResponse(text='```\n{"thought":"够了","final_answer":"答案是 4"}\n```')
 
 
-def make_agent(llm, tmp_path, max_steps=8):
-    cfg = Config(backend="mock", max_steps=max_steps, trace_dir=str(tmp_path / "traces"))
+class FabricatingLLM:
+    """检索后引用一个从未发出过的来源编号，用于测虚构来源校验。"""
+
+    def __init__(self):
+        self.n = 0
+
+    def chat(self, messages):
+        self.n += 1
+        if self.n == 1:
+            return LLMResponse(text=json.dumps({
+                "thought": "先检索", "action": "search_docs",
+                "action_input": {"query": "提交要求"},
+            }, ensure_ascii=False))
+        return LLMResponse(text=json.dumps({
+            "thought": "编一个来源", "final_answer": "需要提交组员名单 [S9]",
+        }, ensure_ascii=False))
+
+
+def make_agent(llm, tmp_path: Path, max_steps: int = 8, index_dir=None) -> Agent:
+    cfg = Config(
+        backend="mock",
+        max_steps=max_steps,
+        trace_dir=str(tmp_path / "traces"),
+        index_dir=str(index_dir or (tmp_path / "no-such-index")),
+    )
     return Agent(cfg=cfg, llm=llm)
 
 
@@ -124,3 +148,45 @@ def test_trace_file_written(tmp_path):
 
     kinds = [r["kind"] for r in read_trace(result.trace_path)]
     assert "start" in kinds and "observation" in kinds and "end" in kinds
+
+
+# --------------------------------------------------------------------------- #
+# 检索闭环与来源
+# --------------------------------------------------------------------------- #
+def test_doc_question_retrieves_and_cites(tmp_path, index_dir):
+    agent = make_agent(MockLLMClient(), tmp_path, index_dir=index_dir)
+    result = agent.run("项目需要提交哪些内容？")
+    assert result.success
+    assert result.retrieval_count >= 1
+    assert result.sources, "答案应带可核对来源"
+    assert all(s["source_id"].startswith("S") for s in result.sources)
+    assert result.invalid_citations == []
+
+
+def test_retrieval_recorded_in_trace(tmp_path, index_dir):
+    from src.trace import read_trace
+
+    agent = make_agent(MockLLMClient(), tmp_path, index_dir=index_dir)
+    result = agent.run("项目需要提交哪些内容？")
+    records = read_trace(result.trace_path)
+    retrieval = [r for r in records if r["kind"] == "retrieval"]
+    assert retrieval and retrieval[0]["chunk_ids"]
+    final = [r for r in records if r["kind"] == "final"][0]
+    assert final["sources"]
+
+
+def test_fabricated_citation_is_flagged(tmp_path, index_dir):
+    agent = make_agent(FabricatingLLM(), tmp_path, index_dir=index_dir)
+    result = agent.run("项目需要提交哪些内容？")
+    assert result.answer and "[S9]" in result.answer
+    assert result.invalid_citations == ["S9"]
+    assert result.sources == []
+
+
+def test_missing_index_is_reported_not_crashed(tmp_path):
+    agent = make_agent(MockLLMClient(), tmp_path)
+    assert agent.retriever is None
+    assert "索引" in agent.index_error
+    result = agent.run("项目需要提交哪些内容？")
+    # 索引不可用时检索工具会报错，错误被回灌，循环仍需正常收敛或按规则终止
+    assert result.termination_reason in {"finished", "max_steps", "stall"}
