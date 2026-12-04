@@ -1,0 +1,34 @@
+[
+  {
+    "role": "user",
+    "content": "【问题】南京今天多少度？\n【已执行步骤】0\n【历史】\n（暂无）"
+  },
+  {
+    "role": "assistant",
+    "content": "{\"thought\": \"需要先拿到南京的实时气温，调用天气工具。\", \"action\": \"weather_mock\", \"action_input\": {\"city\": \"南京\"}}"
+  },
+  {
+    "role": "user",
+    "content": "【观察结果】南京当前天气：18C 晴"
+  },
+  {
+    "role": "assistant",
+    "content": "{\"thought\": \"已拿到气温 18 摄氏度，可以直接回答。\", \"final_answer\": \"南京现在 18 摄氏度，晴。\"}"
+  },
+  {
+    "role": "user",
+    "content": "【问题】ReAct 是什么？\n【已执行步骤】0\n【历史】\n（暂无）"
+  },
+  {
+    "role": "assistant",
+    "content": "{\"thought\": \"这是概念解释类问题，先检索本地知识库更可靠。\", \"action\": \"search_mock\", \"action_input\": {\"query\": \"ReAct\"}}"
+  },
+  {
+    "role": "user",
+    "content": "【观察结果】ReAct 由 Yao 等人在 2022 年提出，让模型交替产生推理痕迹与动作，并把观察结果回灌上下文。"
+  },
+  {
+    "role": "assistant",
+    "content": "{\"thought\": \"检索结果已经能回答问题。\", \"final_answer\": \"ReAct 是 2022 年提出的一种 Agent 范式，让模型交替产生推理和动作，并把工具返回结果回灌到上下文，再继续推理。\"}"
+  }
+]
