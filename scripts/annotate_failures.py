@@ -18,16 +18,23 @@ def guess_label(row: dict) -> tuple[str, str]:
     """返回 (标签, 依据)。规则刻意保守，拿不准就交给人工。"""
     reason = row.get("termination_reason", "")
     steps = int(row.get("steps") or 0)
+    invalid = (row.get("invalid_citations") or "").strip()
+    require_source = str(row.get("require_source", "")).strip().lower() == "true"
+    citation_ok = str(row.get("citation_ok", "")).strip().lower() == "true"
 
+    if invalid:
+        return "F8", f"答案引用了未发出的来源编号：{invalid}"
     if reason == "max_steps":
         return "F7", "触发步数上限"
     if reason == "stall":
         return "F4", "连续同动作同参数"
     if reason == "parse_errors":
         return "F3", "连续解析失败"
+    if require_source and not citation_ok:
+        return "F9", "题目要求来源，但答案没有有效来源编号"
     if steps == 0:
         return "F5", "未调用任何工具即作答"
-    return "", "需人工判断（工具误选 / 参数幻觉 / 观察误读）"
+    return "", "需人工判断（工具误选 / 参数幻觉 / 观察误读 / 检索词不当）"
 
 
 def main() -> int:
@@ -52,6 +59,9 @@ def main() -> int:
                 "question": row.get("question", ""),
                 "termination_reason": row.get("termination_reason", ""),
                 "steps": row.get("steps", ""),
+                "retrieval_count": row.get("retrieval_count", ""),
+                "source_count": row.get("source_count", ""),
+                "invalid_citations": row.get("invalid_citations", ""),
                 "auto_label": label,
                 "human_label": "",
                 "evidence": evidence,

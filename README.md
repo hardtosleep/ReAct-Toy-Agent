@@ -1,6 +1,6 @@
 # ReAct-Toy-Agent
 
-一个带推理循环与工具调用的最小可复现 Agent 系统。核心循环手写，不依赖 LangChain 等编排框架，全程记录可审计的执行轨迹。
+一个支持本地文档知识库的 ReAct Agent：手写推理循环，把用户自己的资料做成可检索索引，回答时给出可核对的来源。核心循环与检索层均为自研实现，不依赖 LangChain 等编排框架，全程记录可审计的执行轨迹。
 
 > 2026 大模型技术基础课程大作业 · 南京大学
 
@@ -10,38 +10,42 @@
 
 | 姓名 | 学号 | 负责模块 | 主要文件 |
 |------|------|----------|----------|
-| 待填 | 待填 | Agent 核心循环与终止判定 | `src/agent.py`、`src/termination.py` |
-| 待填 | 待填 | 工具层与 Prompt | `src/tools.py`、`src/prompt.py`、`prompts/` |
-| 待填 | 待填 | LLM 客户端、配置、短期记忆 | `src/llm_client.py`、`src/config.py`、`src/memory.py` |
-| 待填 | 待填 | 轨迹日志、评测框架、文档 | `src/trace.py`、`src/metrics.py`、`src/run_eval.py`、`eval/`、`README.md` |
+| 待填 | 待填 | Agent 核心循环、终止判定、检索工具集成 | `src/agent.py`、`src/termination.py`、`src/tools.py` |
+| 待填 | 待填 | 文档分块、BM25 检索、工具接口与提示词 | `src/rag/`、`src/prompt.py`、`prompts/` |
+| 待填 | 待填 | LLM 客户端、配置、文档解析与索引构建入口 | `src/llm_client.py`、`src/config.py`、`src/rag/loaders.py`、`src/build_index.py` |
+| 待填 | 待填 | 轨迹与来源输出、评测框架、示例资料与文档 | `src/trace.py`、`src/metrics.py`、`src/run_eval.py`、`eval/`、`examples/docs/`、`README.md` |
 
 ## 2. 选题背景与动机
 
-大语言模型具备较强的语言理解与生成能力，但单次调用缺少与外部世界交互、获取实时信息和执行确定性计算的手段。Agent 范式通过引入工具调用与多轮循环，把模型从「一次性文本生成器」变成「能分步骤完成任务的决策体」。
+大语言模型能读能写，但单次调用有两个硬伤：拿不到你私有的资料，也不会做确定性计算。Agent 范式通过工具调用与多轮循环把模型变成「能分步完成任务的决策体」，而 ReAct（Yao et al., 2022）是这套机制最经典的骨架——模型每轮交替产生推理痕迹（Thought）与结构化动作（Action），执行后把观察结果（Observation）回灌上下文，再决定下一步。
 
-ReAct 由 Yao 等人于 2022 年提出：模型在每一轮交替产生推理痕迹（Thought）与结构化动作（Action），执行动作后把环境返回的观察结果（Observation）回灌上下文，再进入下一轮推理，直至给出最终答案。
+本项目的落点是**本地文档问答**：用户把自己的课程资料、项目文档放进目录，系统建立索引，Agent 自己决定查几次、查什么，最后给出带来源编号的答案。这样做的原因很实在——只做「计算器 + 模拟天气」的 toy Agent，跑通之后没人会真的用它；而「问自己的资料」是能用起来的场景，也能把 Agent 的三个难点同时暴露出来：什么时候该查、查到什么算够、查不到怎么办。
 
-本项目把这一机制完整拆开实现，目标是让每一步都可见、可改、可测，而不是调用一个黑盒框架。
+RAG（Retrieval-Augmented Generation）在这里的含义很朴素：先从文档里找出与问题相关的片段，再把片段交给模型生成有依据的回答。文档内容不训练进模型，改一行字重建索引即可生效。
 
 ## 3. 与已有 toy ReAct 实现的差异
 
-本选题属于课程中的常见方向，为避免与同类项目雷同，本项目确立三条差异化设计：
+本选题属于课程常见方向，为避免与同类项目雷同，本项目确立四条差异化设计：
 
-1. **手写核心循环**。不使用编排框架，循环状态机、prompt 拼接、终止判定均为自研代码。代价是要自己处理格式容错与异常隔离，收益是每个决策点都能单测。
-2. **全量轨迹日志**。每步写一条 JSONL（`traces/*.jsonl`），包含 thought、action、action_input、observation、token 与耗时，可离线重放与逐步骤归因。
-3. **失败模式分类学**。基于真实轨迹标注归纳 7 类失败模式（见 `eval/failure_taxonomy.md`），形成带统计数据的 taxonomy。这是本项目最主要的原创数据产出。
+1. **手写核心循环**。不使用编排框架，循环状态机、prompt 拼接、终止判定、BM25 检索均为自研代码。代价是要自己处理格式容错、异常隔离与索引读写，收益是每个决策点都能单测。
+2. **真正可用的检索层**。不是把几段预设文本塞进常量列表，而是完整实现「解析 → 分块 → 索引 → 检索 → 相邻上下文」链路，支持 `.md` / `.docx` / `.pdf` 三种格式，解析失败会明确报错而不是静默跳过。
+3. **可核对的来源，且由程序校验**。来源编号 `[S1]` 由程序发放，模型只能使用已发出的编号；答案生成后由 `CitationRegistry` 校验，虚构编号单独记录并计入指标（`虚构来源编号数`）。这一条是「来源展示」和「来源可信」的分界线。
+4. **失败模式分类学**。基于真实轨迹标注归纳 10 类失败模式（见 `eval/failure_taxonomy.md`），其中 F8 来源虚构、F9 无来源结论、F10 检索词不当是接入 RAG 后新增的三类。这是本项目最主要的原创数据产出。
 
-ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为基线方法，原创部分在观测、评测与失败分析。
+ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为基线方法；BM25 引用 Robertson & Zaragoza 的经典综述。原创部分在检索接入方式、来源校验、观测与失败分析。
 
 ## 4. 系统设计与架构
 
 ```text
 ┌───────────────────────────────────────────────┐
-│  交互层  cli.py / run_eval.py                  │
+│  交互层  cli.py / run_eval.py / build_index.py │
 ├───────────────────────────────────────────────┤
 │  控制层  agent.py（状态机）· termination.py     │
 ├───────────────────────────────────────────────┤
 │  能力层  prompt.py · tools.py · memory.py       │
+├───────────────────────────────────────────────┤
+│  检索层  rag/loaders.py · chunking.py          │
+│          retriever.py（BM25）· citation.py      │
 ├───────────────────────────────────────────────┤
 │  接口层  llm_client.py（OpenAI 兼容，可配置）    │
 ├───────────────────────────────────────────────┤
@@ -53,15 +57,19 @@ ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为
 
 | 模块 | 职责 | 对外接口 |
 |------|------|----------|
-| `agent.py` | 循环状态机、上下文组织 | `Agent.run(question)` |
+| `agent.py` | 循环状态机、上下文组织、来源校验 | `Agent.run(question)` |
 | `termination.py` | 四类终止条件集中判断 | `check(state)` |
-| `prompt.py` | 模板渲染、工具清单注入、历史拼接 | `build_messages(state, registry)` |
+| `prompt.py` | 模板渲染、工具清单注入、知识库状态、历史拼接 | `build_messages(state, registry, retriever)` |
 | `tools.py` | 注册、Schema 校验、执行、超时与异常隔离 | `ToolRegistry.execute(name, args)` |
+| `rag/loaders.py` | 解析 md/txt/docx/pdf，保留章节与页码 | `load_document(path)` |
+| `rag/chunking.py` | 按章节与长度切块，编号稳定可复现 | `chunk_document(doc)` |
+| `rag/retriever.py` | 分词、BM25 打分、相邻片段读取、索引读写 | `DocIndex.search / read_context` |
+| `rag/citation.py` | 发号、校验、展开来源清单 | `CitationRegistry.issue / validate` |
 | `llm_client.py` | 多后端适配、重试、token 统计 | `client.chat(messages)` |
 | `trace.py` | 逐步写 JSONL、离线读取 | `TraceWriter.write(**record)` |
 | `metrics.py` | 汇总指标、生成 Markdown 表 | `summarize(records)` |
 
-接口约束：模块之间只通过 `AgentStep` / `ToolSpec` / `ToolResult` 三个数据结构交互，任一模块不得直接读写另一模块的私有状态。
+接口约束：模块之间只通过 `AgentStep` / `ToolSpec` / `ToolResult` / `Chunk` 四个数据结构交互，任一模块不得直接读写另一模块的私有状态。检索层不感知 Agent 循环，也不调用模型——这条约束让检索可以脱离 LLM 单独测试。
 
 ## 5. 核心机制
 
@@ -73,7 +81,7 @@ ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为
 | `THINK` | 调用 LLM，产出结构化输出 | `ACT` / `FINISH` / `RETRY` |
 | `ACT` | 校验并执行工具 | `OBSERVE` |
 | `OBSERVE` | 观察结果回灌上下文 | `THINK` |
-| `FINISH` | 输出答案或明确失败 | 终止 |
+| `FINISH` | 输出答案、校验来源、终止 | 终止 |
 
 ### 5.2 四类终止条件
 
@@ -95,31 +103,63 @@ ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为
 或
 
 ```json
-{"thought": "得出答案的依据", "final_answer": "给用户的答案"}
+{"thought": "得出答案的依据", "final_answer": "给用户的答案 [S1]"}
 ```
 
 解析失败不抛异常，而是把错误信息作为新一轮反馈喂回模型，并计入 `parse_error_count`。
 
-### 5.4 工具
+### 5.4 文档检索链路
+
+文档准备：
+
+```text
+data/docs/ 或 examples/docs/
+    ↓  loaders.py   按格式解析，保留章节（md/docx）与页码（pdf）
+    ↓  chunking.py  先按章节切，再按长度切，片段间保留 80 字重叠
+    ↓  retriever.py 分词 + 建 BM25 统计量
+    ↓  data/index/chunks.jsonl + meta.json
+```
+
+提问阶段：
+
+```text
+问题 → Agent 选择动作 → search_docs 命中片段（附 source_id）
+     → 片段不够则 read_context 读相邻片段，或换关键词再检索
+     → 基于片段作答并标注 [S1]
+     → 程序校验编号是否真实存在，写入轨迹与结果
+```
+
+第一版为**整体重建索引**，不做增量更新：源文件增删改后必须重新运行 `build_index`。索引目录默认被 `.gitignore` 排除，因为它可以随时重建。
+
+### 5.5 为什么用 BM25 而不是向量检索
+
+BM25 是词面匹配算法，处理同义表达的能力有限，但它有三个当下更重要的优点：不需要训练、不需要 GPU、分数可解释——检索不到时能直接看到是哪个词没匹配上。第一版的目标是把「导入—检索—回答—来源」闭环做扎实，向量检索列入后续工作。
+
+实现上自己写 BM25（公式只有一屏，`k1=1.5`、`b=0.75`），中文分词交给 jieba；jieba 缺失时退化为字符二元组，功能不中断但检索质量下降。
+
+### 5.6 工具
 
 | 工具 | 功能 | 数据来源 |
 |------|------|----------|
+| `search_docs` | 按关键词检索片段，返回 source_id 与 chunk_id | 本地 BM25 索引 |
+| `read_context` | 读取指定片段前后相邻片段 | 本地 BM25 索引 |
 | `calculator` | 数学表达式求值 | 内置 AST 白名单，禁止函数调用 |
-| `weather_mock` | 城市天气查询 | 本地固定数据表 |
-| `search_mock` | 概念检索 | 本地小型语料 |
 | `unit_convert` | 温度 / 距离换算 | 内置换算规则 |
+| `weather_mock` | 城市天气查询（演示项，可通过 `ENABLE_DEMO_TOOLS=false` 关闭） | 本地固定数据表 |
 
-工具全部使用本地固定数据，不调用真实网络 API。理由：评测必须可复现，外部接口抖动会把模型能力问题和网络问题混在一起。
+`weather_mock` 刻意使用本地固定数据而非真实网络 API：评测必须可在任何网络环境下复现，外部接口抖动会把模型能力问题和网络问题混在一起。
 
 ## 6. 环境依赖与运行
 
 ### 6.1 依赖
 
-Python 3.10+。`mock` 后端零第三方依赖，装不装 `openai` 都能跑通 demo 与单测。
+Python 3.10+。
 
 ```bash
 pip install -r requirements.txt
 ```
+
+`LLM_BACKEND=mock` 时无需任何 API 密钥即可跑通 demo 与全部单测。只导入 `.md` 时不装 `python-docx` / `pypdf` 也能建立索引。
 
 ### 6.2 配置
 
@@ -131,14 +171,26 @@ cp .env.example .env
 
 `.env` 已在 `.gitignore` 中排除，切勿把密钥写进代码或提交。
 
-### 6.3 运行
+### 6.3 建立索引
 
 ```bash
-# 单题：离线 mock 后端，开箱可跑
-python -m src.cli --question "南京今天气温多少？" --verbose
+# 用仓库自带的示例资料跑通（3 个文件 / 16 个片段）
+python -m src.build_index --input examples/docs --output data/index
+
+# 导入自己的资料：把文件放进 data/docs 后执行
+python -m src.build_index
+```
+
+输出逐文件列出成功/跳过与原因。不支持的类型、旧版 `.doc`、扫描版 PDF 都会给出明确提示，不会静默当作导入成功。
+
+### 6.4 运行
+
+```bash
+# 单题：文档问答（离线 mock 后端，开箱可跑）
+python -m src.cli --question "根据资料，项目需要提交哪些内容？" --verbose
 
 # 单题：接真实模型
-python -m src.cli --question "南京今天气温换算成华氏度是多少？" --verbose
+python -m src.cli --question "ReAct 循环包含哪几个阶段？" --verbose
 
 # 批量评测（生成 results/metrics.csv 与 results/summary.md）
 python -m src.run_eval --dataset eval/dataset.jsonl
@@ -150,7 +202,14 @@ python scripts/annotate_failures.py
 pytest tests/ -q
 ```
 
-### 6.4 切换后端
+`--verbose` 会打印每一步的思考、动作、观察与检索命中，并在答案后列出可核对的来源：
+
+```text
+来源：
+  [S1] 01-大作业提交要求摘要.md · 课程大作业提交要求摘要 / README 需要包含的内容 · d01-c004
+```
+
+### 6.5 切换后端
 
 | 后端 | `LLM_BASE_URL` | 示例模型 |
 |------|----------------|----------|
@@ -162,17 +221,19 @@ pytest tests/ -q
 
 ## 7. 实验结果
 
-> 以下数据需在真实模型上跑完后填入，`mock` 后端的结果只用于验证流程，不作为实验结论。
+> 以下数据需在真实模型上跑完后填入。`mock` 后端的结果只用于验证流程通不通，**不作为实验结论**。
 
 主指标（运行 `python -m src.run_eval` 后由 `results/summary.md` 自动生成）：
 
 | 指标 | 数值 |
 |------|------|
-| 样本数 | 待填 |
+| 样本数 | 待填（当前 16 题，目标 40+） |
 | 准确率 | 待填 |
 | 循环正常完成率 | 待填 |
 | 平均步数 | 待填 |
 | 平均 token 消耗 | 待填 |
+| 引用有效率 | 待填 |
+| 虚构来源编号数 | 待填 |
 
 消融实验（同一样本集、同一温度、同一模型）：
 
@@ -181,30 +242,48 @@ pytest tests/ -q
 | A1 | ReAct 循环 | 单次直接作答 | 完整循环 | 待填 |
 | A2 | 短期记忆 | 关闭 | 开启窗口 | 待填 |
 | A3 | max_steps | 3 / 5 / 8 | 逐档对比 | 待填 |
+| A4 | 文档检索 | 关闭检索工具 | 开启检索 | 待填 |
+
+### 7.1 功能验收（不需要对照实验也必须过）
+
+| 场景 | 验收关注点 | 命令 |
+|------|------------|------|
+| 单文档问答 | 回答与原文一致，来源可定位 | D01 / D02 / D04 |
+| 多文档问答 | 能跨文档检索并整理 | D03 / D06 |
+| 补充上下文 | 能读相邻片段补足信息 | D05、`read_context` |
+| 无答案问题 | 说明资料不足，不编造 | D07 |
+| 格式检查 | docx 段落与表格、md 标题、文本型 pdf | `build_index` 逐文件输出 |
+| 异常情况 | 空目录、扫描 pdf、无效 chunk_id 有明确提示 | `pytest tests/test_rag.py` |
+| 来源校验 | 虚构编号被识别并记录 | `pytest tests/test_agent_loop.py -k fabricated` |
 
 失败模式分布与典型案例见 `eval/failure_taxonomy.md`。
 
 ## 8. 局限性与后续工作
 
-- 工具为本地固定数据，未接入真实检索与在线 API，因此不能验证真实开放域场景。
-- 判定采用关键词匹配，只能粗粒度衡量正确性，无法区分「答案对但表述差」与「答案错」。
-- 短期记忆仅做窗口截断，未引入长期记忆与向量检索。
-- 单 Agent，未涉及多角色协作与规划分解。
-- 后续可做：真实工具接入、置信度校准与自适应终止、轨迹可视化面板。
+- **检索算法**：BM25 只做词面匹配，同义表达、跨语言提问检索不到。向量检索需要额外依赖与嵌入模型，列入后续工作。
+- **索引更新**：第一版整体重建，资料量大时重建耗时会上升。
+- **文件格式**：不支持旧版 `.doc`、扫描件 OCR、图片内容与复杂公式；解析不到正文会报错跳过。
+- **来源校验的边界**：程序只校验「编号是否存在」，不保证答案忠实于原文。编号有效不等于结论正确，这一点在 README 与设计文档中都写明，不做过度承诺。
+- **判定口径**：答案对错用关键词匹配，只能粗粒度衡量，无法区分「答案对但表述差」与「答案错」。
+- **短期记忆**：仅做窗口截断，未引入长期记忆。
+- **后续可做**：向量检索与混合检索、增量索引、来源片段高亮、置信度校准与自适应终止、轨迹可视化面板。
 
 ## 9. 参考资料
 
 1. Yao, S. et al. **ReAct: Synergizing Reasoning and Acting in Language Models**. arXiv:2210.03629, 2022. https://arxiv.org/abs/2210.03629
-2. Schick, T. et al. **Toolformer: Language Models Can Teach Themselves to Use Tools**. arXiv:2302.04761, 2023. https://arxiv.org/abs/2302.04761
-3. Shinn, N. et al. **Reflexion: Language Agents with Verbal Reinforcement Learning**. arXiv:2303.11366, 2023. https://arxiv.org/abs/2303.11366
-4. Wang, X. et al. **Self-Consistency Improves Chain of Thought Reasoning in Language Models**. arXiv:2203.11171, 2022. https://arxiv.org/abs/2203.11171
-5. OpenAI. Function Calling / Tool Calling API 文档，用于确定工具 Schema 与结构化输出格式。
+2. Lewis, P. et al. **Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks**. arXiv:2005.11401, 2020. https://arxiv.org/abs/2005.11401
+3. Robertson, S., Zaragoza, H. **The Probabilistic Relevance Framework: BM25 and Beyond**. Foundations and Trends in Information Retrieval, 2009.
+4. Schick, T. et al. **Toolformer: Language Models Can Teach Themselves to Use Tools**. arXiv:2302.04761, 2023. https://arxiv.org/abs/2302.04761
+5. Shinn, N. et al. **Reflexion: Language Agents with Verbal Reinforcement Learning**. arXiv:2303.11366, 2023. https://arxiv.org/abs/2303.11366
+6. Wang, X. et al. **Self-Consistency Improves Chain of Thought Reasoning in Language Models**. arXiv:2203.11171, 2022. https://arxiv.org/abs/2203.11171
+7. OpenAI. Function Calling / Tool Calling API 文档，用于确定工具 Schema 与结构化输出格式。
 
 ## 10. 开源代码与许可证
 
-- 本项目核心循环为自研实现，未复制任何现有 Agent 框架代码。
-- 第三方依赖：`openai`（Apache-2.0）、`python-dotenv`（BSD-3-Clause）、`jsonschema`（MIT）、`pytest`（MIT）。实际许可证以各库发布版本为准。
+- 本项目核心循环、检索与来源校验均为自研实现，未复制任何现有 Agent 框架代码。
+- 第三方依赖：`openai`（Apache-2.0）、`python-dotenv`（BSD-3-Clause）、`jsonschema`（MIT）、`jieba`（MIT）、`python-docx`（MIT）、`pypdf`（BSD-3-Clause）、`pytest`（MIT）。实际许可证以各库发布版本为准。
 - 模型服务按各家服务条款使用，本项目不对模型权重主张任何权利。
+- `examples/docs/` 中的示例资料为本组自撰，可公开分发；用户自行导入的资料与生成的索引不纳入仓库。
 - 本项目代码以 MIT 许可证发布，见 `LICENSE`。
 
 ## 11. 复现命令汇总
@@ -212,8 +291,9 @@ pytest tests/ -q
 ```bash
 git clone <repo-url> && cd ReAct-Toy-Agent
 pip install -r requirements.txt
-cp .env.example .env          # 保持 LLM_BACKEND=mock 可离线验证
+cp .env.example .env                       # 保持 LLM_BACKEND=mock 可离线验证
+python -m src.build_index --input examples/docs --output data/index
 pytest tests/ -q
-python -m src.cli --question "南京今天气温多少？" --verbose
+python -m src.cli --question "根据资料，项目需要提交哪些内容？" --verbose
 python -m src.run_eval --dataset eval/dataset.jsonl
 ```

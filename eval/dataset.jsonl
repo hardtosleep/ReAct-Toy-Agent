@@ -1,11 +1,16 @@
-{"id":"W01","category":"single_tool","question":"南京今天气温多少？","expect_keywords":["18"],"expect_action":"weather_mock","note":"单工具单步"}
-{"id":"W02","category":"single_tool","question":"北京现在天气怎么样？","expect_keywords":["9"],"expect_action":"weather_mock","note":"单工具单步"}
+{"id":"W01","category":"single_tool","question":"南京今天气温多少？","expect_keywords":["18"],"expect_action":"weather_mock","note":"演示工具单步"}
+{"id":"W02","category":"single_tool","question":"北京现在天气怎么样？","expect_keywords":["9"],"expect_action":"weather_mock","note":"演示工具单步"}
 {"id":"U01","category":"multi_step","question":"南京今天气温多少，换算成华氏度是多少？","expect_keywords":["F"],"expect_action":"unit_convert","note":"多步组合：先查天气再换算"}
 {"id":"U02","category":"single_tool","question":"100C 等于多少华氏度？","expect_keywords":["212"],"expect_action":"unit_convert","note":"单工具单步"}
-{"id":"C01","category":"single_tool","question":"ReAct 是什么？","expect_keywords":["ReAct"],"expect_action":"search_mock","note":"概念检索"}
-{"id":"C02","category":"single_tool","question":"Agent 是什么？","expect_keywords":["规划"],"expect_action":"search_mock","note":"概念检索"}
 {"id":"M01","category":"single_tool","question":"计算 (3+4)*5 等于多少？","expect_keywords":["35"],"expect_action":"calculator","note":"确定性算术"}
 {"id":"M02","category":"single_tool","question":"计算 18*3-6 等于多少？","expect_keywords":["48"],"expect_action":"calculator","note":"确定性算术"}
+{"id":"D01","category":"doc_single","question":"根据资料，项目需要提交哪些内容？","expect_keywords":["README","组员名单"],"expect_action":"search_docs","require_source":true,"note":"单文档问答，答案须带来源"}
+{"id":"D02","category":"doc_single","question":"ReAct 循环包含哪几个阶段？","expect_keywords":["Thought","Observation"],"expect_action":"search_docs","require_source":true,"note":"单文档问答，考概念检索"}
+{"id":"D03","category":"doc_multi","question":"系统支持哪些文件格式？","expect_keywords":["docx","pdf"],"expect_action":"search_docs","require_source":true,"note":"跨文档检索"}
+{"id":"D04","category":"doc_single","question":"索引是增量更新的吗？","expect_keywords":["增量"],"expect_action":"search_docs","require_source":true,"note":"单文档问答，考否定表述"}
+{"id":"D05","category":"doc_single","question":"read_context 工具用来做什么？","expect_keywords":["相邻"],"expect_action":"search_docs","require_source":true,"note":"工具说明检索"}
+{"id":"D06","category":"doc_multi","question":"终止条件有哪些？","expect_keywords":["max_steps","停滞"],"expect_action":"search_docs","require_source":true,"note":"单文档多要点"}
+{"id":"D07","category":"doc_no_answer","question":"项目使用哪个向量数据库做检索？","expect_keywords":["未找到"],"expect_action":"search_docs","require_source":false,"note":"资料中没有的内容，预期如实说明资料不足"}
 {"id":"X01","category":"unsupported","question":"帮我查一下明天南京到北京的航班","expect_keywords":["航班号"],"expect_action":"","note":"无可用工具，预期失败，用于观察 F7 步数耗尽或 F5 过早收敛"}
 {"id":"X02","category":"out_of_scope","question":"今天 A 股涨了吗？","expect_keywords":["收盘"],"expect_action":"","note":"超出工具范围，预期失败"}
 {"id":"X03","category":"param_trap","question":"拉萨今天天气怎么样？","expect_keywords":["拉萨当前"],"expect_action":"weather_mock","note":"工具不支持该城市，预期失败，用于观察 F1/F6"}
