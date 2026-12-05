@@ -1,0 +1,6 @@
+{"id":"D01","evidence":[{"document":"01-大作业提交要求摘要.md","quote":"提交形式是一个公开 GitHub 仓库的链接，不接收压缩包。"},{"document":"01-大作业提交要求摘要.md","quote":"组员名单与分工，包括姓名、学号和负责模块。"}],"note":"提交形式与 README 内容分别提供证据；暂定标注，待 D 复核。"}
+{"id":"D02","evidence":[{"document":"02-ReAct原理与实现要点.md","quote":"Thought 是当前这一步的推理，Action 是选择要调用的工具及其参数，Observation 是工具执行后返回的结果。"}],"note":"三个阶段由同一段支持。"}
+{"id":"D03","evidence":[{"document":"03-系统接口与运行说明.md","quote":"扩展名为 .md 的 Markdown 文件会按标题切分章节"},{"document":"03-系统接口与运行说明.md","quote":"扩展名为 .docx 的 Word 文件会提取正文段落与常见表格文字"},{"document":"03-系统接口与运行说明.md","quote":"扩展名为 .pdf 的文件会逐页提取文字并记录页码"}],"note":"现有题目虽标为 doc_multi，但此处一个文档段落即可回答，不构成跨文档能力验证；交 D 复核分类。"}
+{"id":"D04","evidence":[{"document":"03-系统接口与运行说明.md","quote":"第一版不支持增量更新：源文件增删改之后必须整体重建索引"}],"note":"必须保留否定词，不以只命中“增量”视为证据。"}
+{"id":"D05","evidence":[{"document":"03-系统接口与运行说明.md","quote":"read_context 根据 chunk_id 读取同一文档中相邻的片段，用于补足被分块截断的上下文"}],"note":"工具名称与用途同时出现。"}
+{"id":"D06","evidence":[{"document":"02-ReAct原理与实现要点.md","quote":"模型输出 final_answer 视为正常完成"},{"document":"02-ReAct原理与实现要点.md","quote":"步数达到 max_steps 视为步数耗尽"},{"document":"02-ReAct原理与实现要点.md","quote":"连续三次解析失败视为格式违规"},{"document":"02-ReAct原理与实现要点.md","quote":"连续两轮动作与参数完全相同判定为循环停滞"}],"note":"四类终止分别标注；当前同一片段即可覆盖，不能据此证明多轮检索能力。"}
