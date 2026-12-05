@@ -246,6 +246,7 @@ def build_default_registry(
     max_top_k: int = 10,
     context_window: int = 1,
     include_demo_tools: bool = True,
+    enable_retrieval: bool = True,
 ) -> "ToolRegistry":
     """组装默认工具集。retriever 为 None 时检索工具仍注册，但调用会明确报错。"""
     if citation is None:  # 独立使用注册表（如单测）时自建一个，避免调用方到处判空
@@ -332,6 +333,10 @@ def build_default_registry(
                 handler=weather_mock,
             )
         )
+    if not enable_retrieval:
+        # 消融 A5：只摘检索工具，其余工具与注册顺序不变，保证对比组之间差异只有一处
+        registry.remove("search_docs")
+        registry.remove("read_context")
     return registry
 
 
@@ -349,6 +354,9 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return sorted(self._tools)
 
+    def remove(self, name: str) -> None:
+        """摘除已注册工具。用于消融实验：注册顺序保持单一，只在最后按开关摘。"""
+        self._tools.pop(name, None)
     def describe(self) -> str:
         """由 Schema 自动生成工具清单，避免手写描述与代码不一致。"""
         lines = []

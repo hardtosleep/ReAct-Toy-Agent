@@ -149,6 +149,12 @@ class Agent:
         else:
             self.retriever, self.index_error = try_load_index(self.cfg.index_dir)
 
+        # 消融 A5：关掉检索后既不注册检索工具，也要在 prompt 里说清知识库不可用，
+        # 否则模型会凭记忆硬答，对比组失去意义
+        if not self.cfg.enable_retrieval:
+            self.retriever = None
+            self.index_error = "检索已关闭（消融 A5：ENABLE_RETRIEVAL=0）"
+
         # 外部注入的注册表（单测用）优先；否则每次运行重建，以保证来源编号按次隔离
         self._external_registry = registry
         self.registry = registry or self._build_registry()
@@ -161,6 +167,7 @@ class Agent:
             max_top_k=self.cfg.max_top_k,
             context_window=self.cfg.context_window,
             include_demo_tools=self.cfg.include_demo_tools,
+            enable_retrieval=self.cfg.enable_retrieval,
         )
 
     def run(self, question: str, question_id: str = "", run_id: str | None = None) -> AgentResult:
@@ -190,7 +197,11 @@ class Agent:
             stop_reason = "max_steps"
 
             while True:
-                decision = termination.check(state)
+                decision = termination.check(
+                    state,
+                    max_parse_errors=self.cfg.max_parse_errors,
+                    max_same_action=self.cfg.max_same_action,
+                )
                 if decision.should_stop:
                     stop_reason = decision.reason
                     trace.write(kind="end", termination_reason=decision.reason,

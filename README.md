@@ -87,12 +87,12 @@ ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为
 
 ### 5.2 四类终止条件
 
-| 条件 | 判定 |
-|------|------|
-| 正常完成 | LLM 输出含 `final_answer` |
-| 步数耗尽 | `step >= MAX_STEPS`（默认 8） |
-| 连续解析失败 | `parse_error_count >= 3` |
-| 循环停滞 | 连续 2 轮同 Action 同 Action Input |
+| 条件 | 判定 | 可调参数 |
+|------|------|----------|
+| 正常完成 | LLM 输出含 `final_answer` | — |
+| 步数耗尽 | `step >= MAX_STEPS` | `MAX_STEPS`（默认 8） |
+| 连续解析失败 | `parse_error_count >= MAX_PARSE_ERRORS` | `MAX_PARSE_ERRORS`（默认 3） |
+| 循环停滞 | 连续 N 轮同 Action 同 Action Input | `MAX_SAME_ACTION`（默认 2） |
 
 ### 5.3 输出协议
 
@@ -197,6 +197,14 @@ python -m src.cli --question "ReAct 循环包含哪几个阶段？" --verbose
 # 批量评测（生成 results/metrics.csv 与 results/summary.md）
 python -m src.run_eval --dataset eval/dataset.jsonl
 
+# 消融：关检索（对照组没有 RAG），产物路径要分开，否则会覆盖上一组
+python -m src.run_eval --no-retrieval --output results/a5_metrics.csv --summary results/a5.md
+python -m src.run_eval --max-steps 3 --output results/a2_metrics.csv --summary results/a2.md
+python -m src.run_eval --no-few-shot --output results/a4_metrics.csv --summary results/a4.md
+
+# 跑完自动抽样 20% 供人工复核，产出 results/review_sample.csv
+python -m src.run_eval --review-sample 0.2
+
 # 生成失败标注初稿
 python scripts/annotate_failures.py
 
@@ -237,14 +245,15 @@ pytest tests/ -q
 | 引用有效率 | 待填 |
 | 虚构来源编号数 | 待填 |
 
-消融实验（同一样本集、同一温度、同一模型）：
+消融实验（同一样本集、同一温度、同一模型、同一 max_tokens，产物路径分开写）：
 
-| 编号 | 变量 | 对照组 | 实验组 | 结论 |
-|------|------|--------|--------|------|
-| A1 | ReAct 循环 | 单次直接作答 | 完整循环 | 待填 |
-| A2 | 短期记忆 | 关闭 | 开启窗口 | 待填 |
-| A3 | max_steps | 3 / 5 / 8 | 逐档对比 | 待填 |
-| A4 | 文档检索 | 关闭检索工具 | 开启检索 | 待填 |
+| 编号 | 变量 | 对照组命令 | 结论 |
+|------|------|------------|------|
+| A1 | 完整配置 | `python -m src.run_eval --summary results/a1.md` | 基线 |
+| A2 | `max_steps=3` | `--max-steps 3` | 待填 |
+| A3 | `max_steps=8` | `--max-steps 8` | 待填 |
+| A4 | 关 few-shot | `--no-few-shot` | 待填 |
+| A5 | 关检索（无 RAG） | `--no-retrieval` | 待填 |
 
 ### 7.1 功能验收（不需要对照实验也必须过）
 
@@ -259,6 +268,22 @@ pytest tests/ -q
 | 来源校验 | 虚构编号被识别并记录 | `pytest tests/test_agent_loop.py -k fabricated` |
 
 失败模式分布与典型案例见 `eval/failure_taxonomy.md`。
+
+### 7.2 判定口径与人工抽查
+
+判定口径在题集冻结（M2）前定稿，之后不再改动；改了关键词或判定实现，之前跑出的所有数字作废，消融表必须重跑。
+
+| 项 | 规则 |
+|----|------|
+| 判对条件 | 答案包含该题 `expect_keywords` 的**全部**词条 |
+| 归一化 | NFKC 折叠全角、去掉所有空白、统一小写；`１８`与`18`、`南 京`与`南京`视为同一串 |
+| 多写法 | 词条写 `18|十八`，任一命中即算满足该词条 |
+| 来源 | `require_source=true` 的题必须给出至少一个由程序发放的来源编号，编号真伪由 `CitationRegistry` 校验 |
+| 人工抽查 | 每次评测加 `--review-sample 0.2`，人工填 `human_correct` 列，计算误判率 |
+
+**为什么不用 LLM 判官**：判官自己要调模型，成本和随机性都会进入指标，而且判官出错时无法复核。关键词判定粗糙但可复现，代价是**假阴性**——模型答对了但换了说法、不含关键词，会被判错。
+
+**已知偏差方向**：这套口径只会把对的判成错的，很少把错的判成对的。所以报出来的准确率是**下界**，写作时要说明这一点，不要当成精确值。人工抽查的作用就是量化这个偏差：抽查 20%，算出自动判定与人工判定不一致的比例，一并写进本章。
 
 ## 8. 局限性与后续工作
 

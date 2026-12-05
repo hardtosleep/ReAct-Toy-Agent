@@ -1,16 +1,22 @@
 """批量评测入口：跑测试集、判定对错、产出 CSV 与汇总表。
 
-判定规则：
+判定规则（写进 README 6.3，改这里必须同步改文档）：
 1. 对错：答案包含题目的全部 expect_keywords 记为答对。最粗但最可复现。
+   比较前做归一化：NFKC 折叠全角、去掉所有空白、统一小写，避免「１８ 度」与「18度」
+   这类纯书写差异被判错；关键词可用 `A|B` 表示任一命中即可。
 2. 来源：题目标注 require_source=true 时，答案必须至少带一个真实存在的来源编号。
    编号是否真实由 CitationRegistry 校验，模型自己写的编号骗不过这一关。
+3. 人工抽查：--review-sample 按比例抽题写 review_sample.csv，用于复核自动判定的误判。
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import random
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 from .agent import Agent
@@ -28,11 +34,21 @@ def load_dataset(path: str) -> list[dict]:
     return items
 
 
+def normalize(text: str) -> str:
+    """NFKC 折叠全角、去空白、转小写。只消除书写差异，不做语义改写。"""
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(text))).lower()
+
+
 def is_correct(item: dict, answer: str | None) -> bool:
     if not answer:
         return False
     keywords = item.get("expect_keywords", [])
-    return all(str(kw) in answer for kw in keywords)
+    got = normalize(answer)
+    for raw in keywords:
+        alternatives = [normalize(part) for part in str(raw).split("|") if normalize(part)]
+        if alternatives and not any(alt in got for alt in alternatives):
+            return False
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,6 +61,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mock", action="store_true", help="强制离线 mock 后端")
     parser.add_argument("--index-dir", default=None, help="覆盖索引目录")
     parser.add_argument("--no-few-shot", action="store_true", help="关闭 few-shot（消融 A4）")
+    parser.add_argument("--no-retrieval", action="store_true",
+                        help="关闭检索工具与知识库提示（消融 A5：对照组没有 RAG）")
+    parser.add_argument("--review-sample", type=float, default=0.0,
+                        help="人工抽查比例，如 0.2；产出 review_sample.csv")
+    parser.add_argument("--seed", type=int, default=20261205, help="抽查抽样随机种子")
     args = parser.parse_args(argv)
 
     cfg = load_config()
@@ -54,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg.max_steps = args.max_steps
     if args.index_dir:
         cfg.index_dir = args.index_dir
+    if args.no_retrieval:
+        cfg.enable_retrieval = False
 
     dataset = load_dataset(args.dataset)
     if args.limit:
@@ -107,6 +130,27 @@ def main(argv: list[str] | None = None) -> int:
     markdown = to_markdown(summary)
     Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
     Path(args.summary).write_text(markdown, encoding="utf-8")
+
+    if args.review_sample > 0:
+        items = {str(item.get("id", str(i + 1))): item for i, item in enumerate(dataset)}
+        k = min(max(1, round(len(records) * min(args.review_sample, 1.0))), len(records))
+        picked = random.Random(args.seed).sample(records, k)
+        review_path = out.parent / "review_sample.csv"
+        with review_path.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=[
+                "id", "category", "question", "answer", "auto_correct",
+                "expect_keywords", "human_correct", "note",
+            ])
+            writer.writeheader()
+            for row in picked:
+                item = items.get(row["id"], {})
+                writer.writerow({
+                    "id": row["id"], "category": row["category"], "question": row["question"],
+                    "answer": row["answer"], "auto_correct": row["correct"],
+                    "expect_keywords": "|".join(item.get("expect_keywords", [])),
+                    "human_correct": "", "note": item.get("note", ""),
+                })
+        print(f"\n人工抽查 {len(picked)}/{len(records)} 题：{review_path}（填 human_correct 后回填误判率）")
 
     print("\n" + markdown)
     print(f"\n逐题结果：{out}")

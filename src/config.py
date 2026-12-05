@@ -17,6 +17,9 @@ class Config:
     model: str = ""
     temperature: float = 0.0
     max_steps: int = 8
+    # 终止阈值：连续同一动作达到该值判停滞，连续解析失败达到该值判格式失控
+    max_same_action: int = 2
+    max_parse_errors: int = 3
     request_timeout: int = 30
     max_retries: int = 2
     trace_dir: str = "traces"
@@ -32,6 +35,9 @@ class Config:
 
     # 演示工具（weather_mock）默认开启，关闭后工具集只剩检索与计算
     include_demo_tools: bool = True
+
+    # 检索工具开关：关闭后不注册 search_docs / read_context，用于消融 A5
+    enable_retrieval: bool = True
 
     def validate(self) -> None:
         """真实后端必须给齐三项配置，缺失时立刻报错而不是跑到一半崩。"""
@@ -52,6 +58,10 @@ class Config:
                 )
         if self.max_steps < 1:
             raise ValueError("MAX_STEPS 必须 >= 1")
+        if self.max_same_action < 1:
+            raise ValueError("MAX_SAME_ACTION 必须 >= 1，否则第一轮动作就会被判停滞")
+        if self.max_parse_errors < 1:
+            raise ValueError("MAX_PARSE_ERRORS 必须 >= 1")
         if not 1 <= self.top_k <= self.max_top_k:
             raise ValueError(f"TOP_K 必须在 1..{self.max_top_k} 之间，当前值：{self.top_k}")
         if self.chunk_size < 80:
@@ -104,6 +114,8 @@ def load_config(load_env_file: bool = True) -> Config:
         model=os.getenv("LLM_MODEL", "").strip(),
         temperature=_get_float("TEMPERATURE", 0.0),
         max_steps=_get_int("MAX_STEPS", 8),
+        max_same_action=_get_int("MAX_SAME_ACTION", 2),
+        max_parse_errors=_get_int("MAX_PARSE_ERRORS", 3),
         request_timeout=_get_int("REQUEST_TIMEOUT", 30),
         max_retries=_get_int("MAX_RETRIES", 2),
         trace_dir=os.getenv("TRACE_DIR", "traces").strip() or "traces",
@@ -115,6 +127,7 @@ def load_config(load_env_file: bool = True) -> Config:
         chunk_size=_get_int("CHUNK_SIZE", 500),
         chunk_overlap=_get_int("CHUNK_OVERLAP", 80),
         include_demo_tools=_get_bool("ENABLE_DEMO_TOOLS", True),
+        enable_retrieval=_get_bool("ENABLE_RETRIEVAL", True),
     )
     cfg.validate()
     return cfg
