@@ -1,12 +1,18 @@
 """全局配置：统一读取 .env 并做类型校验。
 
-设计取舍：配置集中在一个 dataclass，其他模块只接收 Config 实例，
-不各自读环境变量。这样切换后端、调参数只改一处，也便于单测注入。
+设计取舍：
+1. 配置集中在一个 dataclass，其他模块只接收 Config 实例，
+   不各自读环境变量。这样切换后端、调参数只改一处，也便于单测注入。
+2. .env 解析内置实现：装了 python-dotenv 就用它，没装也能读 .env。
+   否则「README 让你 cp .env.example .env，结果没装 dotenv，配置全部失效」，
+   这类问题在联调时最难排查。
+3. 进程环境变量优先于 .env，便于评测脚本临时覆盖参数（与 dotenv 默认行为一致）。
 """
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass
@@ -36,11 +42,13 @@ class Config:
     # 演示工具（weather_mock）默认开启，关闭后工具集只剩检索与计算
     include_demo_tools: bool = True
 
-    # 检索工具开关：关闭后不注册 search_docs / read_context，用于消融 A5
+    # 检索工具开关：关闭后不注册 search_docs / read_context，用于消融实验
     enable_retrieval: bool = True
 
     def validate(self) -> None:
         """真实后端必须给齐三项配置，缺失时立刻报错而不是跑到一半崩。"""
+        if self.backend not in {"mock", "openai"}:
+            raise ValueError(f"未知的 LLM_BACKEND：{self.backend}（可选 mock / openai）")
         if self.backend == "openai":
             missing = [
                 name
@@ -68,6 +76,20 @@ class Config:
             raise ValueError("CHUNK_SIZE 过小（<80），切出的片段没有检索价值")
         if not 0 <= self.chunk_overlap <= self.chunk_size // 2:
             raise ValueError("CHUNK_OVERLAP 必须在 0..CHUNK_SIZE/2 之间")
+        if not 0.0 <= self.temperature <= 2.0:
+            raise ValueError(f"TEMPERATURE 必须在 0..2 之间，当前值：{self.temperature}")
+        if self.request_timeout <= 0:
+            raise ValueError(f"REQUEST_TIMEOUT 必须大于 0，当前值：{self.request_timeout}")
+        if self.max_retries < 0:
+            raise ValueError(f"MAX_RETRIES 不能为负，当前值：{self.max_retries}")
+
+    def masked(self) -> dict:
+        """可安全打印/写日志的配置快照：密钥只显示是否已配置。"""
+        from dataclasses import asdict
+
+        payload = asdict(self)
+        payload["api_key"] = "***" if self.api_key else ""
+        return payload
 
 
 def _get_float(key: str, default: float) -> float:
@@ -97,15 +119,86 @@ def _get_bool(key: str, default: bool) -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
+def read_env_file(path: str | Path) -> dict[str, str]:
+    """解析 KEY=VALUE 形式的 .env：支持注释、export 前缀、引号与行尾注释。
+
+    只认最常见的语法（和 python-dotenv 的行为对齐），解析失败时报出行号。
+    """
+    file_path = Path(path)
+    text = file_path.read_text(encoding="utf-8-sig")
+    values: dict[str, str] = {}
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.lower().startswith("export "):
+            line = line[len("export "):].lstrip()
+        if "=" not in line:
+            raise ValueError(f"{file_path} 第 {lineno} 行不是 KEY=VALUE 形式：{raw_line.strip()!r}")
+        key, _, raw_value = line.partition("=")
+        key = key.strip()
+        if not key or not all(ch.isalnum() or ch == "_" for ch in key):
+            raise ValueError(f"{file_path} 第 {lineno} 行变量名非法：{key!r}")
+        values[key] = _parse_env_value(raw_value.strip(), file_path, lineno)
+    return values
+
+
+def _parse_env_value(raw: str, path: Path, lineno: int) -> str:
+    """处理引号（可含 # 与空格）与行尾注释。"""
+    if not raw:
+        return ""
+    if raw[0] in "\"'":
+        quote = raw[0]
+        end = _find_closing_quote(raw, quote)
+        if end < 0:
+            raise ValueError(f"{path} 第 {lineno} 行的引号没有闭合：{raw!r}")
+        value = raw[1:end]
+        if quote == '"':
+            value = value.replace("\\n", "\n").replace("\\t", "\t").replace('\\"', '"').replace("\\\\", "\\")
+        return value.strip()
+    for marker in (" #", "\t#"):
+        position = raw.find(marker)
+        if position >= 0:
+            raw = raw[:position]
+    return raw.strip()
+
+
+def _find_closing_quote(raw: str, quote: str) -> int:
+    index = 1
+    while index < len(raw):
+        char = raw[index]
+        if char == "\\" and quote == '"':
+            index += 2
+            continue
+        if char == quote:
+            return index
+        index += 1
+    return -1
+
+
+def apply_env_file() -> None:
+    """把 .env 读进进程环境变量（不覆盖已存在的变量）。
+
+    优先用 python-dotenv；没装则用内置解析器，保证 .env 永远生效。
+    """
+    try:
+        from dotenv import load_dotenv  # type: ignore
+    except ImportError:
+        pass
+    else:
+        load_dotenv()
+        return
+
+    env_path = Path(".env")
+    if not env_path.is_file():
+        return
+    for key, value in read_env_file(env_path).items():
+        os.environ.setdefault(key, value)
+
+
 def load_config(load_env_file: bool = True) -> Config:
     if load_env_file:
-        try:
-            from dotenv import load_dotenv
-
-            load_dotenv()
-        except ImportError:
-            # 未安装 python-dotenv 时退化为只读真实环境变量，不影响运行
-            pass
+        apply_env_file()
 
     cfg = Config(
         backend=os.getenv("LLM_BACKEND", "mock").strip().lower() or "mock",
