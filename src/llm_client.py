@@ -5,6 +5,8 @@
    组员 clone 下来不装任何东西也能跑通 demo 与单测。
 2. 真实后端统一走 OpenAI 兼容格式，DeepSeek / Qwen / GLM 只改 .env 三项。
 3. 网络重试不计入 Agent 步数，避免把网络抖动误判为推理失败。
+4. 错误分级（成员 C 补充）：401/403（key 错）、400/404/422（模型名或参数错）重试没有意义，
+   直接失败并给出可执行提示；429/5xx/超时/连接异常按指数退避重试。
 """
 from __future__ import annotations
 
@@ -18,6 +20,9 @@ from .config import Config
 
 MOCK_BACKEND = "mock"
 
+# 重试也不会变好的状态码：鉴权、模型名、参数错误
+FAIL_FAST_STATUS = {400, 401, 403, 404, 422}
+
 
 @dataclass
 class LLMResponse:
@@ -29,6 +34,40 @@ class LLMResponse:
     @property
     def total_tokens(self) -> int:
         return self.prompt_tokens + self.completion_tokens
+
+
+@dataclass
+class LLMStats:
+    """累计调用统计，供评测与成本核算直接取用。"""
+
+    calls: int = 0
+    retries: int = 0
+    failures: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    latency_ms: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+    def as_dict(self) -> dict[str, int]:
+        return {
+            "calls": self.calls,
+            "retries": self.retries,
+            "failures": self.failures,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+            "latency_ms": self.latency_ms,
+        }
+
+
+def _accumulate(stats: LLMStats, response: LLMResponse) -> None:
+    stats.calls += 1
+    stats.prompt_tokens += response.prompt_tokens
+    stats.completion_tokens += response.completion_tokens
+    stats.latency_ms += response.latency_ms
 
 
 # --------------------------------------------------------------------------- #
@@ -155,20 +194,66 @@ def _mock_reply(messages: list[dict]) -> str:
 
 
 class MockLLMClient:
+    def __init__(self) -> None:
+        self.stats = LLMStats()
+
     def chat(self, messages: list[dict]) -> LLMResponse:
         started = time.perf_counter()
         text = _mock_reply(messages)
-        return LLMResponse(
+        response = LLMResponse(
             text=text,
             prompt_tokens=len(json.dumps(messages, ensure_ascii=False)) // 4,
             completion_tokens=len(text) // 4,
             latency_ms=int((time.perf_counter() - started) * 1000),
         )
+        _accumulate(self.stats, response)
+        return response
 
 
 # --------------------------------------------------------------------------- #
 # 真实后端
 # --------------------------------------------------------------------------- #
+def _status_code(exc: BaseException | None) -> int | None:
+    """从异常里取 HTTP 状态码，兼容 openai SDK 与标准库异常。"""
+    if exc is None:
+        return None
+    for attr in ("status_code", "http_status"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+    response = getattr(exc, "response", None)
+    code = getattr(response, "status_code", None)
+    return code if isinstance(code, int) else None
+
+
+def _error_hint(exc: BaseException | None) -> str:
+    """把常见失败翻译成可执行提示，避免只抛一个裸异常。"""
+    status = _status_code(exc)
+    text = str(exc or "").lower()
+    if status in (401, 403):
+        return f"鉴权失败（HTTP {status}）：请检查 .env 中的 LLM_API_KEY 是否正确、是否过期"
+    if status == 404:
+        return "接口或模型不存在（HTTP 404）：请检查 LLM_BASE_URL 与 LLM_MODEL"
+    if status == 429:
+        return "触发限流（HTTP 429）：已按指数退避重试，失败后可降低并发或稍后再跑"
+    if status is not None and status >= 500:
+        return f"模型服务内部错误（HTTP {status}）"
+    if isinstance(exc, TimeoutError) or "timeout" in text or "timed out" in text:
+        return "请求超时：可调大 .env 中的 REQUEST_TIMEOUT"
+    if "connection" in text or "connect" in text:
+        return "连接失败：请检查网络与 LLM_BASE_URL"
+    return ""
+
+
+def _is_format_rejection(exc: BaseException) -> bool:
+    """部分兼容服务不支持 response_format=json_object，只有这类错误才值得降级重试。"""
+    status = _status_code(exc)
+    text = str(exc).lower()
+    if "response_format" in text or "json_object" in text:
+        return True
+    return status in {400, 422, 501}
+
+
 class OpenAICompatClient:
     def __init__(self, cfg: Config) -> None:
         try:
@@ -182,6 +267,7 @@ class OpenAICompatClient:
         self._client = OpenAI(
             base_url=cfg.base_url, api_key=cfg.api_key, timeout=cfg.request_timeout
         )
+        self.stats = LLMStats()
 
     def _call(self, messages: list[dict], force_json: bool) -> Any:
         kwargs: dict[str, Any] = {
@@ -196,25 +282,50 @@ class OpenAICompatClient:
     def chat(self, messages: list[dict]) -> LLMResponse:
         started = time.perf_counter()
         last_error: Exception | None = None
+        attempts = 0
+
         for attempt in range(self._cfg.max_retries + 1):
+            attempts += 1
             try:
                 try:
                     resp = self._call(messages, force_json=True)
-                except Exception:
-                    # 部分兼容服务不支持 response_format，退回普通调用
+                except Exception as exc:  # noqa: BLE001
+                    if not _is_format_rejection(exc):
+                        raise
+                    # 服务不支持 response_format 时退回普通调用
                     resp = self._call(messages, force_json=False)
+
+                text = (resp.choices[0].message.content or "").strip()
+                if not text:
+                    raise RuntimeError("模型返回空内容（可能被安全策略拦截或达到长度上限）")
+
                 usage = getattr(resp, "usage", None)
-                return LLMResponse(
-                    text=resp.choices[0].message.content or "",
+                response = LLMResponse(
+                    text=text,
                     prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
                     completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
                     latency_ms=int((time.perf_counter() - started) * 1000),
                 )
-            except Exception as exc:  # noqa: BLE001 - 网络/限流统一重试
+                _accumulate(self.stats, response)
+                return response
+
+            except Exception as exc:  # noqa: BLE001 - 网络/限流统一在这里分级
                 last_error = exc
+                if _status_code(exc) in FAIL_FAST_STATUS:
+                    break
                 if attempt < self._cfg.max_retries:
+                    self.stats.retries += 1
                     time.sleep(min(2 ** attempt, 8))
-        raise RuntimeError(f"LLM 调用失败（已重试 {self._cfg.max_retries} 次）：{last_error}")
+
+        self.stats.failures += 1
+        hint = _error_hint(last_error)
+        detail = f"：{hint}" if hint else ""
+        raise RuntimeError(
+            f"LLM 调用失败{detail}（已尝试 {attempts} 次）：{last_error}"
+        ) from last_error
+
+    def reset_stats(self) -> None:
+        self.stats = LLMStats()
 
 
 def build_client(cfg: Config) -> MockLLMClient | OpenAICompatClient:
