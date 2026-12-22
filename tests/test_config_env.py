@@ -84,6 +84,14 @@ def test_load_config_reads_dotenv(tmp_path, monkeypatch):
     assert cfg.backend == "mock"
 
 
+def test_load_config_reads_max_tokens_from_dotenv(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text("MAX_TOKENS=1024\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("MAX_TOKENS", raising=False)
+
+    assert load_config().max_tokens == 1024
+
+
 def test_load_config_skips_env_file_when_disabled(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("TOP_K=3\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
@@ -116,6 +124,7 @@ def test_invalid_float_env_raises_with_key_name(monkeypatch):
         {"backend": "gemini"},
         {"top_k": 99},
         {"chunk_size": 10},
+        {"max_tokens": -1},
     ],
 )
 def test_validate_rejects_bad_values(kwargs):

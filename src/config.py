@@ -22,6 +22,7 @@ class Config:
     api_key: str = ""
     model: str = ""
     temperature: float = 0.0
+    max_tokens: int = 0          # 0 = 不传，走服务端默认；>0 时显式固定，保证消融可比
     max_steps: int = 8
     # 终止阈值：连续同一动作达到该值判停滞，连续解析失败达到该值判格式失控
     max_same_action: int = 2
@@ -64,6 +65,8 @@ class Config:
                     "LLM_BACKEND=openai 时缺少配置：" + ", ".join(missing)
                     + "。请复制 .env.example 为 .env 并填写，或改用 LLM_BACKEND=mock。"
                 )
+        if self.max_tokens < 0:
+            raise ValueError("MAX_TOKENS 不能为负，0 表示不传并使用服务端默认")
         if self.max_steps < 1:
             raise ValueError("MAX_STEPS 必须 >= 1")
         if self.max_same_action < 1:
@@ -177,21 +180,22 @@ def _find_closing_quote(raw: str, quote: str) -> int:
 
 
 def apply_env_file() -> None:
-    """把 .env 读进进程环境变量（不覆盖已存在的变量）。
+    """把当前工作目录的 .env 读进进程环境变量（不覆盖已存在的变量）。
 
-    优先用 python-dotenv；没装则用内置解析器，保证 .env 永远生效。
+    两条路径都锚定 CWD：装了 python-dotenv 时必须显式传 dotenv_path，
+    否则 load_dotenv() 会沿调用栈向上找文件，在测试或子目录里读错 .env。
     """
+    env_path = Path(".env")
+    if not env_path.is_file():
+        return
     try:
         from dotenv import load_dotenv  # type: ignore
     except ImportError:
         pass
     else:
-        load_dotenv()
+        load_dotenv(dotenv_path=env_path, override=False)
         return
 
-    env_path = Path(".env")
-    if not env_path.is_file():
-        return
     for key, value in read_env_file(env_path).items():
         os.environ.setdefault(key, value)
 
@@ -206,6 +210,7 @@ def load_config(load_env_file: bool = True) -> Config:
         api_key=os.getenv("LLM_API_KEY", "").strip(),
         model=os.getenv("LLM_MODEL", "").strip(),
         temperature=_get_float("TEMPERATURE", 0.0),
+        max_tokens=_get_int("MAX_TOKENS", 0),
         max_steps=_get_int("MAX_STEPS", 8),
         max_same_action=_get_int("MAX_SAME_ACTION", 2),
         max_parse_errors=_get_int("MAX_PARSE_ERRORS", 3),
