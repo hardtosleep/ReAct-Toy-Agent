@@ -125,8 +125,10 @@ def chunk_document(
         text = block.text.strip()
         if not text:
             continue
-        # 章节变化先结算上一段，保证片段不跨章节
-        if buffer and block.section != current["section"]:
+        # 章节或页码变化先结算，避免 PDF 多页合成一个片段后只标最后一页。
+        if buffer and (
+            block.section != current["section"] or block.page != current["page"]
+        ):
             emit(carry_overlap=False)
         current["section"] = block.section or current["section"]
         current["page"] = block.page if block.page is not None else current["page"]
