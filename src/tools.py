@@ -3,6 +3,7 @@
 设计取舍：
 1. 文档检索工具（search_docs / read_context）是主功能，计算与换算用于验证
    多步组合，weather_mock 保留为离线演示项——没有网络依赖，评测才可复现。
+   具体工具实现在 `builtin_tools.py`，本文件只管注册与执行机制（NFR-04 行数约束）。
 2. 参数校验优先用 jsonschema，未安装时降级为 required 字段检查，
    保证框架在最小依赖环境下也能跑通。
 3. 工具执行异常统一转成 ToolResult.ok=False，由循环回灌给模型，
@@ -12,13 +13,13 @@
 """
 from __future__ import annotations
 
-import ast
 import json
-import operator
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from typing import Any, Callable
+
+from .builtin_tools import calculator, unit_convert, weather_mock
 
 try:  # jsonschema 为可选依赖
     import jsonschema
@@ -54,72 +55,6 @@ class ToolResult:
     error: str = ""
     latency_ms: int = 0
     meta: dict = field(default_factory=dict)
-
-
-# --------------------------------------------------------------------------- #
-# 计算器
-# --------------------------------------------------------------------------- #
-_OPS = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.Pow: operator.pow,
-    ast.Mod: operator.mod,
-    ast.USub: operator.neg,
-    ast.UAdd: operator.pos,
-}
-
-
-def _eval_node(node: ast.AST) -> float:
-    """只放行数字与四则运算，禁止任何函数调用或属性访问。"""
-    if isinstance(node, ast.Constant):
-        if isinstance(node.value, (int, float)):
-            return node.value
-        raise ValueError("表达式只允许数字")
-    if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
-        return _OPS[type(node.op)](_eval_node(node.left), _eval_node(node.right))
-    if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
-        return _OPS[type(node.op)](_eval_node(node.operand))
-    raise ValueError("不支持的表达式结构")
-
-
-def calculator(expression: str) -> str:
-    value = _eval_node(ast.parse(str(expression), mode="eval").body)
-    return f"{value:g}"
-
-
-# --------------------------------------------------------------------------- #
-# 演示工具：离线固定数据，仅用于验证多步调用
-# --------------------------------------------------------------------------- #
-_WEATHER = {
-    "南京": "18C 晴",
-    "北京": "9C 多云",
-    "上海": "16C 阴",
-    "广州": "26C 小雨",
-}
-
-
-def weather_mock(city: str) -> str:
-    key = str(city).strip().lower()
-    for name, report in _WEATHER.items():
-        if name.lower() in key or key in name.lower():
-            return f"{city}当前天气：{report}"
-    raise ValueError(f"没有 {city} 的天气数据，可用城市：南京、北京、上海、广州")
-
-
-def unit_convert(value: float, from_unit: str, to_unit: str) -> str:
-    f, t = str(from_unit).strip().upper(), str(to_unit).strip().upper()
-    v = float(value)
-    if f == "C" and t == "F":
-        return f"{v * 9 / 5 + 32:g}F"
-    if f == "F" and t == "C":
-        return f"{(v - 32) * 5 / 9:g}C"
-    if f == "KM" and t == "MI":
-        return f"{v * 0.621371:g}MI"
-    if f == "MI" and t == "KM":
-        return f"{v / 0.621371:g}KM"
-    raise ValueError(f"不支持的换算：{from_unit} -> {to_unit}")
 
 
 # --------------------------------------------------------------------------- #
@@ -228,7 +163,8 @@ def make_read_context(index, citation, default_window: int = 1):
             "truncated": truncated,
             "chunks": items,
         }
-        meta = {"chunk_ids": [item["chunk_id"] for item in items],
+        meta = {"hits": len(items),
+                "chunk_ids": [item["chunk_id"] for item in items],
                 "source_ids": [item["source_id"] for item in items]}
         return ToolOutput(json.dumps(payload, ensure_ascii=False), meta=meta)
 
