@@ -275,6 +275,8 @@ class OpenAICompatClient:
             "messages": messages,
             "temperature": self._cfg.temperature,
         }
+        if self._cfg.max_tokens > 0:
+            kwargs["max_tokens"] = self._cfg.max_tokens
         if force_json:
             kwargs["response_format"] = {"type": "json_object"}
         return self._client.chat.completions.create(**kwargs)

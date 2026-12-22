@@ -111,3 +111,38 @@ def test_build_client_mock_and_unknown():
     assert isinstance(build_client(Config(backend="mock")), MockLLMClient)
     with pytest.raises(ValueError):
         build_client(Config(backend="nope"))
+
+
+def test_openai_call_passes_max_tokens_only_when_configured():
+    from src.llm_client import OpenAICompatClient
+
+    captured = []
+
+    class _FakeResponse:
+        choices = [type("Choice", (), {"message": type("Msg", (), {"content": "{}"})()})()]
+        usage = None
+
+    class _FakeCompletions:
+        def create(self, **kwargs):
+            captured.append(kwargs)
+            return _FakeResponse()
+
+    class _FakeChat:
+        completions = _FakeCompletions()
+
+    class _FakeOpenAI:
+        def __init__(self, **kwargs):
+            self.chat = _FakeChat()
+
+    client = OpenAICompatClient.__new__(OpenAICompatClient)
+    client._client = _FakeOpenAI()
+    client.stats = LLMStats()
+
+    client._cfg = Config(max_tokens=0)
+    client._call([], force_json=False)
+    assert "max_tokens" not in captured[-1]
+
+    client._cfg = Config(max_tokens=1024)
+    client._call([], force_json=True)
+    assert captured[-1]["max_tokens"] == 1024
+    assert captured[-1]["response_format"] == {"type": "json_object"}
