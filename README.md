@@ -47,6 +47,7 @@ ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为
 │  控制层  agent.py（状态机）· termination.py     │
 ├───────────────────────────────────────────────┤
 │  能力层  prompt.py · tools.py · memory.py       │
+│          builtin_tools.py                      │
 ├───────────────────────────────────────────────┤
 │  检索层  rag/loaders.py · chunking.py          │
 │          retriever.py（BM25）· citation.py      │
@@ -64,7 +65,8 @@ ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为
 | `agent.py` | 循环状态机、上下文组织、来源校验 | `Agent.run(question)` |
 | `termination.py` | 四类终止条件集中判断 | `check(state)` |
 | `prompt.py` | 模板渲染、工具清单注入、知识库状态、历史拼接 | `build_messages(state, registry, retriever)` |
-| `tools.py` | 注册、Schema 校验、执行、超时与异常隔离 | `ToolRegistry.execute(name, args)` |
+| `tools.py` | 注册、Schema 校验、执行、超时与异常隔离、检索工具 | `ToolRegistry.execute(name, args)` |
+| `builtin_tools.py` | 计算器、单位换算、离线演示天气的具体实现 | `calculator / unit_convert / weather_mock` |
 | `rag/loaders.py` | 解析 md/txt/docx/pdf，保留章节与页码 | `load_document(path)` |
 | `rag/chunking.py` | 按章节与长度切块，编号稳定可复现 | `chunk_document(doc)` |
 | `rag/retriever.py` | 分词、BM25 打分、相邻片段读取、索引读写 | `DocIndex.search / read_context` |
@@ -85,7 +87,14 @@ ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为
 | `THINK` | 调用 LLM，产出结构化输出 | `ACT` / `FINISH` / `RETRY` |
 | `ACT` | 校验并执行工具 | `OBSERVE` |
 | `OBSERVE` | 观察结果回灌上下文 | `THINK` |
+| `RETRY` | 解析失败，附带错误信息重试 | `THINK` |
 | `FINISH` | 输出答案、校验来源、终止 | 终止 |
+
+状态机写成显式循环而不是递归：每一步都能落盘、能单测、能在任意一步中断后复盘。循环体只做四件事——判定是否终止、拼 prompt、调模型、解析并执行动作；策略判断全部下沉到 `termination.py`、`prompt.py`、`tools.py`、`rag/citation.py`，循环本身不含业务规则。
+
+`RETRY` 在实现上是解析失败后 `continue` 回到循环顶部：失败信息作为一条 `AgentStep` 写进历史，下一轮 `build_messages` 会把它渲染成「输出格式错误，已提示重试：<原因>」，模型据此修正。错误信息回灌比直接抛异常更接近真实 Agent 的行为，也让格式合规率成为可统计的指标。
+
+每次 `Agent.run()` 新建一个 `CitationRegistry`，检索工具从它领编号，因此上一题发出的 `S1` 不会泄漏到本题。
 
 ### 5.2 四类终止条件
 
@@ -95,6 +104,15 @@ ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为
 | 步数耗尽 | `step >= MAX_STEPS` | `MAX_STEPS`（默认 8） |
 | 连续解析失败 | `parse_error_count >= MAX_PARSE_ERRORS` | `MAX_PARSE_ERRORS`（默认 3） |
 | 循环停滞 | 连续 N 轮同 Action 同 Action Input | `MAX_SAME_ACTION`（默认 2） |
+
+四个条件集中在 `termination.check()` 一处判断，判定顺序即优先级：已有答案 → 步数耗尽 → 连续解析失败 → 循环停滞。三个阈值都从 `.env` 读进 `Config`（见 `.env.example`），改阈值不用改代码。
+
+几点实现细节：
+
+- **解析失败不消耗步数**。格式错误只累加 `parse_error_count`，`step` 不动；否则一个格式失控的模型会同时触发两条终止条件，归因时分不清是「跑不动」还是「说不清」。
+- **停滞按动作签名判定**。签名是 `(action, json.dumps(action_input, sort_keys=True))`，同工具不同参数不算停滞，参数顺序不同也不算。
+- **LLM 调用异常单独成一类终止**（`llm_error`）。网络重试在 `llm_client` 内部完成且不计入步数，避免把网络抖动误判成推理失败。
+- **`final_answer` 为空串不算正常完成**。空答案会被判为解析失败并回灌，避免模型用一次空回答提前终止。
 
 ### 5.3 输出协议
 
@@ -111,6 +129,19 @@ ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为
 ```
 
 解析失败不抛异常，而是把错误信息作为新一轮反馈喂回模型，并计入 `parse_error_count`。
+
+解析容错范围（`parse_structured_output`，成员 A 负责）：多段 ```json 围栏、决策前后夹带解释文字、
+JSON 前后各有一段示例、尾随逗号、`thought` 写在 JSON 外面、`action_input` 被写成 JSON 字符串。
+实现上是从每个 `{` 起点用 `JSONDecoder.raw_decode` 扫描，取**最后一个**带 `action` 或 `final_answer`
+的对象——必须带这两个字段之一，否则 `{"meta": {"action": ...}}` 这类嵌套结构会把内层对象误当成决策；
+取最后一个是因为模型的真实决策总在思考与示例之后。
+
+不做的事：既没有 `action` 也没有 `final_answer` 一律判失败，不猜测缺失字段；`action_input`
+不是对象（且不是合法 JSON 字符串）判失败。容错只放宽「怎么写」，不放宽「写没写」。
+
+答案里的来源编号由 `CitationRegistry.validate()` 校验。识别范围是括号内的编号，
+`[S1]`、`[S1][S2]`、`[S1, S2]`、`[S1、S2]`、`【S1】` 都认，裸写的 `S1` 不认
+（正文里的型号、章节号不该被算成引用）。有效编号展开成来源清单，无效编号单独记为虚构来源并计入指标。
 
 ### 5.4 文档检索链路
 
