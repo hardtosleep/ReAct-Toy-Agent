@@ -14,7 +14,6 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any
 
 from . import termination
 from .config import Config, load_config
@@ -86,36 +85,96 @@ class ParsedDecision:
     error: str = ""
 
 
-_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.S)
+_TRAILING_COMMA_RE = re.compile(r",\s*([}\]])")
+_LEADING_THOUGHT_RE = re.compile(r"(?:^|\n)\s*(?:thought|思考|推理)\s*[：:]\s*(.+)", re.I)
+_JSON_DECODER = json.JSONDecoder()
+
+
+def _scan_json_objects(text: str) -> list[dict]:
+    """逐个 `{` 起点试解析，收集所有能被完整解析的 JSON 对象。
+
+    用 raw_decode 而不是「找第一个 { 到最后一个 }」：后者在模型先输出一段
+    示例 JSON、再输出真正决策时会把两段拼成一段非法文本，直接解析失败。
+    """
+    found: list[dict] = []
+    position = 0
+    while True:
+        start = text.find("{", position)
+        if start == -1:
+            return found
+        try:
+            payload, end = _JSON_DECODER.raw_decode(text, start)
+        except json.JSONDecodeError:
+            position = start + 1
+            continue
+        if isinstance(payload, dict):
+            found.append(payload)
+        position = max(end, start + 1)
+
+
+def _candidate_payloads(text: str) -> list[dict]:
+    """收集候选决策对象：先整体解析，失败再扫描，最后尝试修掉尾随逗号。"""
+    candidates: list[dict] = []
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    else:
+        if isinstance(payload, dict):
+            candidates.append(payload)
+
+    candidates.extend(_scan_json_objects(text))
+    if not candidates:
+        repaired = _TRAILING_COMMA_RE.sub(r"\1", text)
+        if repaired != text:
+            candidates.extend(_scan_json_objects(repaired))
+    return candidates
+
+
+def _pick_decision(candidates: list[dict]) -> dict | None:
+    """取最后一个带 action / final_answer 的对象。
+
+    必须带这两个字段之一，否则模型输出 `{"a": {"action": ...}}` 这类嵌套结构时，
+    内层对象会被误当成决策。取最后一个是因为模型的真实决策总在思考与示例之后。
+    """
+    for payload in reversed(candidates):
+        if "final_answer" in payload or "action" in payload:
+            return payload
+    return candidates[-1] if candidates else None
+
+
+def _salvage_thought(raw: str, thought: str) -> str:
+    """模型把 thought 写在 JSON 外面时（`Thought: ...`），补回字段里。"""
+    if thought:
+        return thought
+    match = _LEADING_THOUGHT_RE.search(raw)
+    return match.group(1).strip() if match else ""
 
 
 def parse_structured_output(raw: str) -> ParsedDecision:
-    """从模型输出中解析决策。容忍代码块包裹，但不猜测缺失字段。"""
+    """从模型输出中解析决策。
+
+    容错范围（真实模型常见写法，成员 A 第二周任务）：多段 ```json 围栏、
+    决策前后夹带解释文字、JSON 前后各有一段示例、尾随逗号、thought 写在 JSON 外、
+    action_input 被写成 JSON 字符串。不猜测缺失字段：既没有 action 也没有
+    final_answer 一律判失败，错误信息回灌给模型重试。
+    """
     if not raw or not raw.strip():
         return ParsedDecision(ok=False, error="模型返回空内容")
 
     text = raw.strip()
-    fence = _FENCE_RE.search(text)
-    if fence:
-        text = fence.group(1).strip()
-
-    payload: Any = None
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError:
-        start, end = text.find("{"), text.rfind("}")
-        if start != -1 and end > start:
-            try:
-                payload = json.loads(text[start : end + 1])
-            except json.JSONDecodeError:
-                payload = None
-
-    if not isinstance(payload, dict):
+    payload = _pick_decision(_candidate_payloads(text))
+    if payload is None:
         return ParsedDecision(ok=False, error="输出不是合法 JSON 对象")
 
-    thought = str(payload.get("thought", "")).strip()
-    if "final_answer" in payload and payload["final_answer"] is not None:
-        return ParsedDecision(ok=True, thought=thought, final_answer=str(payload["final_answer"]).strip())
+    thought = _salvage_thought(text, str(payload.get("thought", "")).strip())
+
+    if payload.get("final_answer") is not None:
+        answer = str(payload["final_answer"]).strip()
+        if not answer:
+            # 空答案不能让循环终止：会占用一次机会却什么都没回答
+            return ParsedDecision(ok=False, error="final_answer 是空字符串，需要给出实际答案")
+        return ParsedDecision(ok=True, thought=thought, final_answer=answer)
 
     action = payload.get("action")
     if not action:
@@ -123,6 +182,12 @@ def parse_structured_output(raw: str) -> ParsedDecision:
     action_input = payload.get("action_input", {})
     if action_input is None:
         action_input = {}
+    if isinstance(action_input, str):
+        # 部分模型把参数写成 JSON 字符串而不是对象
+        try:
+            action_input = json.loads(action_input)
+        except json.JSONDecodeError:
+            return ParsedDecision(ok=False, error="action_input 是字符串但不是合法 JSON")
     if not isinstance(action_input, dict):
         return ParsedDecision(ok=False, error="action_input 必须是 JSON 对象")
     return ParsedDecision(ok=True, thought=thought, action=str(action), action_input=action_input)

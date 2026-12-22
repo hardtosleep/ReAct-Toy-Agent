@@ -104,6 +104,62 @@ def test_parse_non_json():
     assert not parsed.ok
 
 
+# --------------------------------------------------------------------------- #
+# 解析容错（真实模型常见写法）
+# --------------------------------------------------------------------------- #
+def test_parse_multiple_fences_takes_last_decision():
+    """模型先复述协议示例、再给真正决策时，必须取最后一段而不是拼成非法文本。"""
+    raw = (
+        '示例：{"thought":"示例","action":"calculator","action_input":{"expression":"1+1"}}\n'
+        '```json\n{"thought":"真正要做的","action":"search_docs",'
+        '"action_input":{"query":"提交要求"}}\n```'
+    )
+    parsed = parse_structured_output(raw)
+    assert parsed.ok and parsed.action == "search_docs"
+    assert parsed.action_input == {"query": "提交要求"}
+
+
+def test_parse_nested_object_is_not_mistaken_for_decision():
+    """外层对象没有 action/final_answer 时，不能把内层对象当成决策。"""
+    parsed = parse_structured_output('{"meta": {"action": "calculator", "action_input": {}}}')
+    assert not parsed.ok and "缺少" in parsed.error
+
+
+def test_parse_trailing_comma():
+    parsed = parse_structured_output('{"thought":"t","final_answer":"答案 [S1]",}')
+    assert parsed.ok and parsed.final_answer == "答案 [S1]"
+
+
+def test_parse_thought_written_outside_json():
+    raw = 'Thought: 我需要先查资料\n{"action":"search_docs","action_input":{"query":"格式"}}'
+    parsed = parse_structured_output(raw)
+    assert parsed.ok and parsed.thought == "我需要先查资料"
+
+
+def test_parse_action_input_as_json_string():
+    parsed = parse_structured_output(
+        '{"thought":"t","action":"calculator","action_input":"{\\"expression\\":\\"2+2\\"}"}'
+    )
+    assert parsed.ok and parsed.action_input == {"expression": "2+2"}
+
+
+def test_parse_empty_final_answer_is_rejected():
+    """空答案不能让循环终止，否则白占一次机会还什么都没回答。"""
+    parsed = parse_structured_output('{"thought":"t","final_answer":"   "}')
+    assert not parsed.ok and "空" in parsed.error
+
+
+def test_parse_action_input_must_be_object():
+    parsed = parse_structured_output('{"thought":"t","action":"calculator","action_input":42}')
+    assert not parsed.ok and "action_input" in parsed.error
+
+
+def test_parse_explanation_after_json():
+    raw = '{"thought":"t","final_answer":"答案是 4"}\n以上是我的回答，希望有帮助。'
+    parsed = parse_structured_output(raw)
+    assert parsed.ok and parsed.final_answer == "答案是 4"
+
+
 def test_full_loop_with_mock_backend(tmp_path):
     agent = make_agent(MockLLMClient(), tmp_path)
     result = agent.run("南京今天气温多少？")
@@ -181,6 +237,30 @@ def test_fabricated_citation_is_flagged(tmp_path, index_dir):
     assert result.answer and "[S9]" in result.answer
     assert result.invalid_citations == ["S9"]
     assert result.sources == []
+
+
+# --------------------------------------------------------------------------- #
+# 来源编号识别范围（校验规则由 A 负责）
+# --------------------------------------------------------------------------- #
+def test_citation_extract_accepts_common_markup_forms():
+    from src.rag.chunking import Chunk
+    from src.rag.citation import CitationRegistry
+
+    registry = CitationRegistry()
+    chunk = Chunk(chunk_id="d01-c001", doc_id="d01", document="a.md",
+                  section="提交要求", page=None, order=1, text="正文")
+    registry.issue(chunk)
+
+    # 只发出过 S1，所以下面每种写法里的 S2 都应被判为虚构来源
+    for text in ("结论 [S1]", "结论 [S1][S2]", "结论 [S1, S2]", "结论 [S1、S2]", "结论【S1】"):
+        valid, invalid = registry.validate(text)
+        assert valid == ["S1"], text
+        assert invalid == (["S2"] if "S2" in text else []), text
+
+    # 去重且保持出现顺序
+    assert registry.extract("[S2] 再说 [S1] 又说 [S2]") == ["S2", "S1"]
+    # 裸写的编号不是引用，避免把正文里的型号误判成来源
+    assert registry.extract("型号 S1 不算引用") == []
 
 
 def test_missing_index_is_reported_not_crashed(tmp_path):

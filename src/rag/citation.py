@@ -17,7 +17,11 @@ import re
 
 from .chunking import Chunk
 
-_CITATION_RE = re.compile(r"\[S(\d{1,3})\]")
+# 先取括号组，再在组内找编号：模型实际会写 [S1]、[S1][S2]、[S1, S2]、[S1、S2]、\u3010S1\u3011
+# 等多种形式，只认「紧邻方括号的单个编号」会把后几种全判成没有来源，
+# 既低估引用有效率，也漏记虚构编号。
+_BRACKET_GROUP_RE = re.compile(r"[\[\u3010]([^\[\]\u3010\u3011]{0,60})[\]\u3011]")
+_SOURCE_ID_RE = re.compile(r"S(\d{1,3})")
 
 
 class CitationRegistry:
@@ -44,12 +48,16 @@ class CitationRegistry:
         return list(self._by_id)
 
     def extract(self, text: str) -> list[str]:
-        """按出现顺序取出答案中的来源标记，去重。"""
+        """按出现顺序取出答案中的来源标记，去重。
+
+        只认括号内的编号：裸写的 S1 可能是正文里的型号、章节号，判成引用会虚增来源。
+        """
         seen: list[str] = []
-        for number in _CITATION_RE.findall(text or ""):
-            sid = f"S{int(number)}"
-            if sid not in seen:
-                seen.append(sid)
+        for group in _BRACKET_GROUP_RE.findall(text or ""):
+            for number in _SOURCE_ID_RE.findall(group):
+                sid = f"S{int(number)}"
+                if sid not in seen:
+                    seen.append(sid)
         return seen
 
     def validate(self, text: str) -> tuple[list[str], list[str]]:
