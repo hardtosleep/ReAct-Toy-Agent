@@ -95,6 +95,7 @@ def run_matrix(docs: Path, dataset: Path, gold: Path) -> dict:
             metrics = score_ranking([h.chunk.chunk_id for h in hits], groups)
             cases.append({
                 "id": annotation["id"], "question": question["question"],
+                "note": annotation.get("note", ""),
                 "evidence": [dict(item, chunk_ids=ids) for item, ids in zip(annotation["evidence"], groups)],
                 "gold_chunk_ids": sorted(set().union(*(set(g) for g in groups))),
                 "hits": [hit.to_dict() for hit in hits], **metrics,
@@ -142,7 +143,7 @@ def render_report(result: dict) -> str:
         "- 证据覆盖@3 = 前三名覆盖的证据条数 / 全部证据条数，再按题取平均。同一证据出现在多个片段时只计一次。",
         "- MRR 在全部正分检索结果中找第一个 gold，取排名倒数再按题平均；完全未命中记 0。",
         "- 平均首命中排名只统计命中题，同时报告未命中数；不是只在 top-3 内统计。",
-        "- 无答案题 D07 不参与这些指标；本脚本不评估答案正确率、来源忠实性或多轮工具决策。", "",
+        "- 无答案题不参与这些指标；本脚本不评估答案正确率、来源忠实性或多轮工具决策。", "",
         "## 分块是否真的变化", "",
     ]
     signatures = {config["chunk_signature"] for config in result["configurations"]}
@@ -152,7 +153,6 @@ def render_report(result: dict) -> str:
     lines += ["", "## 暂定结论与后续", "",
         "暂时保留默认 500/80，不据小样本修改生产检索策略；这不是证明默认参数最优。",
         "待 D 复核证据、补齐并固定 20 道题后重跑。若要比较长度和重叠效果，还需包含长章节及边界证据的公开资料，并单独记录资料版本。",
-        "D03 当前可由一个文档段落回答，D06 的四条证据也在同一片段；它们现有的 doc_multi 分类不能证明跨文档或多轮能力，交 D 复核，不在本次修改原题集。",
         "不同分词策略的结果应分别报告。", "",
         "## 默认 500/80 的逐题结果", "",
         "| 题目 | gold chunk | 首命中排名 | Recall@3 | 证据覆盖@3 |", "|---|---|---|---|---|",
@@ -160,6 +160,8 @@ def render_report(result: dict) -> str:
     default = next(c for c in result["configurations"] if c["chunk_size"] == 500 and c["overlap"] == 80)
     for case in default["cases"]:
         lines.append(f"| {case['id']} | {', '.join(case['gold_chunk_ids'])} | {case['first_rank'] or '未命中'} | {case['recall_at_3']:.4f} | {case['evidence_coverage_at_3']:.4f} |")
+    lines += ["", "## 标注备注", ""]
+    lines.extend(f"- {case['id']}：{case['note']}" for case in default["cases"] if case["note"])
     lines += ["", "## 前三名未覆盖的证据", ""]
     gaps = []
     for case in default["cases"]:

@@ -1,0 +1,4 @@
+{"id":"R01","category":"doc_single","question":"导入批次叫什么？","note":"合成边界案例，不并入正式题集。"}
+{"id":"R02","category":"doc_single","question":"边界实验的复核口令是什么？","note":"合成边界案例，不并入正式题集。"}
+{"id":"R03","category":"doc_multi","question":"相邻上下文检查的代号和输出归档标签分别是什么？","note":"检查多处证据覆盖，不并入正式题集。"}
+{"id":"R04","category":"doc_single","question":"独立章节的验收代号是什么？","note":"检查章节隔离，不并入正式题集。"}

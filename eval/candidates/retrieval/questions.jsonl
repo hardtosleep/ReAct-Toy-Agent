@@ -1,0 +1,8 @@
+{"id":"B01","category":"doc_single","question":"项目提交压缩包还是公开 GitHub 仓库链接？","expect_keywords":["公开","GitHub","链接"],"expect_action":"search_docs","require_source":true,"note":"B 的候选题，待 D 审核合并；与 D01 存在主题重叠，需去重。"}
+{"id":"B02","category":"doc_single","question":"修改资料后怎样更新索引，是否支持增量更新？","expect_keywords":["不支持增量更新","整体重建"],"expect_action":"search_docs","require_source":true,"note":"B 的候选题，待 D 审核；与 D04 存在主题重叠。"}
+{"id":"B03","category":"doc_single","question":"TOP_K 默认是多少、上限是多少？","expect_keywords":["5","10"],"expect_action":"search_docs","require_source":true,"note":"同段落两个数值；关键词判定不能保证数值与属性正确对应，需人工复核。"}
+{"id":"B04","category":"doc_single","question":"导入旧版 .doc 和扫描版 PDF 时分别应怎样处理？","expect_keywords":["docx","扫描版","文字"],"expect_action":"search_docs","require_source":true,"note":"检查两种不支持情形及处理建议；不能只答支持 docx/pdf。"}
+{"id":"B05","category":"doc_multi","question":"ReAct 的 Observation 起什么作用？系统用哪个工具读取相邻片段补足上下文？","expect_keywords":["回灌","read_context","相邻"],"expect_action":"search_docs","require_source":true,"note":"需原理文档与接口文档两处证据；多文档不等于必须多轮检索。"}
+{"id":"B06","category":"doc_multi","question":"README 必须包含哪些运行说明？按接口资料，单题问答和显示详细过程分别怎样操作？","expect_keywords":["环境依赖","运行命令","src.cli","--verbose"],"expect_action":"search_docs","require_source":true,"note":"提交要求与运行示例跨文档组合；待 D 复核自动关键词是否过严。"}
+{"id":"B07","category":"doc_multi","question":"ReAct 何时算正常完成，何时算步数耗尽？资料中怎样配置模型服务地址与模型名？","expect_keywords":["final_answer","max_steps","LLM_BASE_URL","LLM_MODEL"],"expect_action":"search_docs","require_source":true,"note":"终止机制与模型配置跨文档组合，不预设必须调用两轮。"}
+{"id":"B08","category":"doc_multi","question":"个人提交代码和更新资料后的索引各有什么要求？哪些生成内容不应放进仓库？","expect_keywords":["本人","整体重建","日志","索引"],"expect_action":"search_docs","require_source":true,"note":"提交规范、禁止大文件与索引维护三处证据；待 D 审核后决定采用或改写。"}
