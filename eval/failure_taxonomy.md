@@ -34,6 +34,12 @@ python scripts/annotate_failures.py --results-dir results --trace-dir traces --o
 
 ## 三、独立标注和仲裁
 
+> **本次实际执行（2026-12-29）**：由 AI 助手按两套判据双遍判断并仲裁，**不是两名组员的人工独立标注**。
+> 第一遍（内容与实验条件优先）写入 `eval/labels.csv` 的 `human_label`，第二遍（终止原因与引用规则优先）
+> 写入 `results/reviewer_b.csv` 的 `human_label`，分歧由 AI 仲裁写入 `arbitration`。
+> 结果：一致率 33.3%，定稿 OTHER 20、F7 6、OK 3、F8 1；45 条抽查误判率 0.0%。
+> 判据、分歧与局限见 `docs/标注记录.md`。下面的步骤是规范流程，若需真人独立标注可按此覆盖。
+
 开始标注前先跑 `python scripts/check_review_inputs.py`，确认五组逐题结果、抽查表、轨迹与人工列是否齐备；操作单见 `docs/标注收尾操作单.md`。2026-12-29 正式实验数据已入库（`8a96960`），30 条候选的轨迹均已齐备。
 
 1. 把空白初稿 `eval/labels.csv` 另存一份为 `results/reviewer_b.csv`。两位标注者分别查看对应的 `trace_path`、实际回答和原文，独立填写各自文件的 `human_label`，建议先隐藏 `auto_label` 和 `evidence`。快捷入口：`python scripts/build_annotation_worksheet.py` 生成的 `docs/标注工作表.md` 已把 30 条候选的问题、回答、每步动作与观察、命中来源、终止原因、引文摊开，且刻意不含自动判定列；有疑问再回看轨迹原文。可在 `human_note` 记录理由。轨迹缺失时按 `run_id` 找回原文件，避免猜测。
