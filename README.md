@@ -324,6 +324,8 @@ pytest tests/ -q
 
 以固定种子 `20261205` 在每组抽取同样的 9 题，便于跨组配对。五组共 45 条抽查记录，覆盖 9 道不同题目。逐组填写 `results/A*/review_sample.csv` 的 `human_correct`，再按[标注说明](eval/failure_taxonomy.md)独立核查轨迹、仲裁分歧。运行 `python scripts/annotate_failures.py --results-dir results` 生成 `eval/labels.csv` 和 `results/review_summary.md`。空白人工字段不参与一致率和误判率统计。
 
+数据与人工列是否齐备可用 `python scripts/check_review_inputs.py` 检查，三步收尾见[标注收尾操作单](docs/标注收尾操作单.md)。原始 `results/A*/` 与轨迹不入库，人工一致率与误判率待两名组员独立标注后补入本节。
+
 ## 8. 局限性与后续工作
 
 - **检索算法**：BM25 只做词面匹配，同义表达、跨语言提问检索不到。向量检索需要额外依赖与嵌入模型，列入后续工作。

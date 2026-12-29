@@ -34,6 +34,8 @@ python scripts/annotate_failures.py --results-dir results --trace-dir traces --o
 
 ## 三、独立标注和仲裁
 
+开始标注前先跑 `python scripts/check_review_inputs.py`，确认五组逐题结果、抽查表、轨迹与人工列是否齐备；三步操作单见 `docs/标注收尾操作单.md`。
+
 1. 把空白初稿 `eval/labels.csv` 另存一份为 `results/reviewer_b.csv`。两位标注者分别查看对应的 `trace_path`、实际回答和原文，独立填写各自文件的 `human_label`，建议先隐藏 `auto_label` 和 `evidence`。可在 `human_note` 记录理由。轨迹缺失时按 `run_id` 找回原文件，避免猜测。
 2. 选一个主因 F1 至 F10。将正确拒答等评分误判记作 `OK`，接口异常记作 `API`，分类外故障记作 `OTHER`。A5 关闭检索导致的缺失来源应注明实验条件，不能由此断言检索器失效。对失败原因没有把握时留空。
 3. 合并第二份独立判断，按组名、题号和运行编号匹配。
