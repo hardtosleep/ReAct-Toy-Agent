@@ -1,19 +1,8 @@
-"""评测指标：把运行结果汇总成可写进 README 的表格数据。
-
-两种准确率口径：
-1. `accuracy`：全部题目都进分母，预期失败题（无工具/超范围/参数陷阱）也算答错。
-2. `accuracy_answerable`：只在可答题上算，预期失败题单列。
-
-题集里 X01–X03 这类题的设计意图是「预期失败，用于观察失败模式」，
-它们的 expect_keywords 恰好是正确拒答里不会出现的词，注定判错。
-把它们混进准确率分母会让上限卡在 (N-3)/N，掩盖真实能力差异，
-所以两个口径都报出来，不擅自改题集。
-"""
+"""报告关键词、严格判分和可答题三个口径，能力边界题按拒答关键词单独计分。"""
 from __future__ import annotations
 
 from collections import Counter
 
-# 设计意图就是「预期失败」的题型：判对反而说明判定口径出现假阳性
 EXPECT_FAIL_CATEGORIES = {"unsupported", "out_of_scope", "param_trap"}
 
 
@@ -27,6 +16,7 @@ def summarize(records: list[dict]) -> dict:
         return {"total": 0}
 
     correct = [r for r in records if r.get("correct")]
+    strict = sum(bool(row.get("strict_correct", row.get("correct") and row.get("citation_ok"))) for row in records)
     successes = [r for r in records if r.get("success")]
     answerable = [r for r in records if r.get("category") not in EXPECT_FAIL_CATEGORIES]
     answerable_correct = [r for r in answerable if r.get("correct")]
@@ -36,6 +26,8 @@ def summarize(records: list[dict]) -> dict:
     return {
         "total": total,
         "correct": len(correct),
+        "strict_correct": strict,
+        "strict_accuracy": round(strict / total, 4),
         "success": len(successes),
         "accuracy": round(len(correct) / total, 4),
         "answerable_total": len(answerable),
@@ -65,11 +57,12 @@ def to_markdown(summary: dict) -> str:
     answerable_rate = summary.get("accuracy_answerable")
     rows = [
         ("样本数", summary.get("total", 0)),
-        ("答对题数", summary.get("correct", 0)),
+        ("严格准确率（关键词与引用）", summary.get("strict_accuracy", 0)),
+        ("关键词通过题数", summary.get("correct", 0)),
         ("准确率（全部题）", summary.get("accuracy", 0)),
         (
             f"准确率（{summary.get('answerable_total', 0)} 道可答题，排除 "
-            f"{summary.get('expect_fail_total', 0)} 道预期失败题）",
+            f"{summary.get('expect_fail_total', 0)} 道预期失败题，单列拒答表现）",
             "无样本" if answerable_rate is None else answerable_rate,
         ),
         ("循环正常完成率", summary.get("success_rate", 0)),
@@ -78,7 +71,7 @@ def to_markdown(summary: dict) -> str:
         ("平均耗时(ms)", summary.get("avg_latency_ms", 0)),
         ("平均来源数", summary.get("avg_sources", 0)),
         (
-            f"引用有效率（{summary.get('source_required', 0)} 道需来源的题）",
+            f"引用合规率（{summary.get('source_required', 0)} 道需来源的题）",
             "无样本" if citation_rate is None else citation_rate,
         ),
         ("虚构来源编号数", summary.get("invalid_citations", 0)),

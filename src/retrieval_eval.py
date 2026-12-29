@@ -13,6 +13,8 @@ from pathlib import Path
 from .rag.retriever import DocIndex, IndexLoadError
 
 CONFIGS = [(size, overlap) for size in (300, 500, 800) for overlap in (0, 80)]
+ROOT = Path(__file__).resolve().parent.parent
+TARGET_QUESTIONS = 20
 
 
 def package_versions() -> dict[str, str]:
@@ -113,8 +115,15 @@ def run_matrix(docs: Path, dataset: Path, gold: Path) -> dict:
         })
     source_files = sorted(p for p in docs.rglob("*") if p.is_file())
     code_files = [Path(__file__), *sorted((Path(__file__).parent / "rag").glob("*.py"))]
+    official = (
+        len(annotations) == TARGET_QUESTIONS
+        and docs.resolve() == ROOT / "examples/docs"
+        and dataset.resolve() == ROOT / "eval/dataset.jsonl"
+        and gold.resolve() == ROOT / "eval/retrieval_gold.jsonl"
+    )
     return {
-        "status": "pilot", "question_count": len(annotations), "target_question_count": 20,
+        "status": "official" if official else "pilot",
+        "question_count": len(annotations), "target_question_count": TARGET_QUESTIONS,
         "python": platform.python_version(),
         "packages": package_versions(),
         "dataset_sha256": fingerprint(dataset), "gold_sha256": fingerprint(gold),
@@ -125,9 +134,12 @@ def run_matrix(docs: Path, dataset: Path, gold: Path) -> dict:
 
 
 def render_report(result: dict) -> str:
+    official = result["status"] == "official"
+    count = result["question_count"]
     lines = [
-        "# B：离线分块与检索试跑报告", "",
-        f"当前仅 {result['question_count']} 道有答案文档题，目标 20 道；本表是 pilot，不是最终 CP4 验收结果。",
+        "# 离线分块与检索评测报告" if official else "# B：离线分块与检索试跑报告", "",
+        f"本次 CP4 评测覆盖正式题集的全部 {count} 道有答案文档题。" if official
+        else f"本次试跑包含 {count} 道有答案文档题，结果与正式 CP4 评测分开统计。",
         "全程直接调用 BM25，不调用 LLM，也不使用 mock 生成答案。", "",
         f"实验配置：Python {result['python']}；分词器 {result['configurations'][0]['params']['tokenizer']}（jieba 包版本 {result['packages']['jieba']}）；BM25 k1=1.5、b=0.75。",
         "保留现有标题重复入索引策略，六组只改变分块长度与重叠。", "",
@@ -152,7 +164,7 @@ def render_report(result: dict) -> str:
         lines.append("当前资料按章节切分后均可容纳于最小长度，六组实际分块一致。这不能证明 300/500/800 或 overlap 的优劣。")
     lines += ["", "## 暂定结论与后续", "",
         "暂时保留默认 500/80，不据小样本修改生产检索策略；这不是证明默认参数最优。",
-        "待 D 复核证据、补齐并固定 20 道题后重跑。若要比较长度和重叠效果，还需包含长章节及边界证据的公开资料，并单独记录资料版本。",
+        "若要比较长度和重叠效果，还需包含长章节及边界证据的公开资料，并单独记录资料版本。",
         "不同分词策略的结果应分别报告。", "",
         "## 默认 500/80 的逐题结果", "",
         "| 题目 | gold chunk | 首命中排名 | Recall@3 | 证据覆盖@3 |", "|---|---|---|---|---|",
