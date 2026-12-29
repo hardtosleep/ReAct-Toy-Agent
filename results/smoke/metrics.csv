@@ -1,0 +1,2 @@
+id,category,question,answer,correct,success,steps,retrieval_count,source_count,source_ids,require_source,citation_ok,invalid_citations,termination_reason,prompt_tokens,completion_tokens,latency_ms,run_id
+W01,single_tool,南京今天气温多少？,离线演示数据显示，南京气温为 18°C，晴。这不是实时天气，不能代表今天的实际气温。,True,True,1,0,0,,False,True,,finished,2919,90,8990,20261229-170224-cffc8f

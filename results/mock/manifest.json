@@ -1,0 +1,56 @@
+{
+  "config": {
+    "backend": "mock",
+    "model": "mock",
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "max_steps": 8,
+    "max_same_action": 2,
+    "max_parse_errors": 3,
+    "docs_dir": "data/docs",
+    "index_dir": "data/index",
+    "top_k": 5,
+    "max_top_k": 10,
+    "context_window": 1,
+    "chunk_size": 500,
+    "chunk_overlap": 80,
+    "include_demo_tools": true,
+    "enable_retrieval": true,
+    "service_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "groups": {
+    "A1": [
+      5,
+      true,
+      true
+    ],
+    "A2": [
+      3,
+      true,
+      true
+    ],
+    "A3": [
+      8,
+      true,
+      true
+    ],
+    "A4": [
+      5,
+      false,
+      true
+    ],
+    "A5": [
+      5,
+      true,
+      false
+    ]
+  },
+  "seed": 20261205,
+  "questions": 2,
+  "dataset_sha256": "3b6f649423904422ea52ef71904eb8ba182c0f62ed730ff2c77bce5e25f3779a",
+  "inputs": {
+    "few_shot.json": "edf8cde3fd4ba82cf74d77a3110c21ca2dc92a445a566a989d96d7cedefcf936",
+    "system_react.md": "8f8047cf0d3d05101918947564ce733d129984437bbeda7aa81390312f4cf313",
+    "chunks.jsonl": "9ed05d89b005fff326bd8dd1942492013adfd1fd8879d0156c026b27216f7efd"
+  }
+}

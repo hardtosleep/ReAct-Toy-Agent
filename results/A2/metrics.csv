@@ -1,0 +1,88 @@
+id,category,question,answer,correct,strict_correct,success,steps,retrieval_count,source_count,source_ids,require_source,citation_ok,invalid_citations,termination_reason,prompt_tokens,completion_tokens,latency_ms,run_id
+W01,single_tool,南京今天气温多少？,离线演示数据显示：南京气温为 18°C，晴。这是固定演示数据，并非今天的实时天气。,True,True,True,1,0,0,,False,True,,finished,2910,82,7498,20261229-170541-bb5ffe
+W02,single_tool,北京现在天气怎么样？,离线演示数据显示：北京 9°C，多云。这是固定示例数据，不代表北京现在的实时天气。,True,True,True,1,0,0,,False,True,,finished,2914,85,6860,20261229-170541-e1dc59
+U01,multi_step,南京今天气温多少，换算成华氏度是多少？,离线演示数据中，南京气温为 18°C，换算为 64.4°F，天气晴。这是固定模拟数据，不代表今天的实时天气。,True,True,True,2,0,0,,False,True,,finished,4462,142,12847,20261229-170541-13b624
+U02,single_tool,100C 等于多少华氏度？,100°C 等于 212°F（华氏度）。,True,True,True,1,0,0,,False,True,,finished,2930,79,9329,20261229-170541-3c63fc
+M01,single_tool,计算 (3+4)*5 等于多少？,(3+4)*5 = 35。,True,True,True,1,0,0,,False,True,,finished,2919,67,5999,20261229-170541-5abdc3
+M02,single_tool,计算 18*3-6 等于多少？,18*3-6 = 48。,True,True,True,1,0,0,,False,True,,finished,2914,88,10319,20261229-170541-d0240b
+D01,doc_single,根据资料，项目要以什么形式提交？README 中的组员名单要写明每人的哪三项信息？,"项目须以**公开 GitHub 仓库链接**的形式提交，**不接收压缩包**。[S2]
+
+README 的组员名单与分工须写明每人的三项信息：**姓名、学号、负责模块**。[S1]",True,True,True,1,1,2,S2;S1,True,True,,finished,3802,130,10628,20261229-170541-a526ea
+D02,doc_single,根据原理文档，ReAct 循环包含哪三个阶段？请给出英文名称。,"ReAct 循环包含三个阶段：
+1. **Thought**：当前步骤的推理。
+2. **Action**：选择要调用的工具及其参数。
+3. **Observation**：工具执行后返回的结果。[S1]",True,True,True,1,1,1,S1,True,True,,finished,3494,130,7966,20261229-170541-7fc253
+D03,doc_single,根据运行说明，系统支持导入哪些文件格式？请列出三种扩展名。,系统支持导入的三种文件扩展名是：.md、.docx、.pdf。[S1],True,True,True,1,1,1,S1,True,True,,finished,3506,97,5896,20261229-170547-acd9bf
+D04,doc_single,根据资料，修改源文件后索引能增量更新吗？应怎样更新？,"不能。资料明确说明，第一版不支持增量更新；源文件新增、删除或修改后，都必须整体重建索引。[S1]
+
+更新方法：修改源文件后，运行 `python -m src.build_index`。该命令默认读取 `data/docs` 目录，并将重建结果写入 `data/index` 目录；索引目录默认不纳入版本库。[S1]",True,True,True,1,1,1,S1,True,True,,finished,3207,164,6550,20261229-170547-6814ee
+D05,doc_single,根据运行说明，read_context 接收哪个片段标识参数？它读取什么内容？,read_context 接收片段标识参数 `chunk_id`，读取该片段在同一文档中的相邻片段，用于补足被分块截断的上下文。[S1],True,True,True,1,1,1,S1,True,True,,finished,3536,118,12016,20261229-170548-9d183f
+D06,doc_single,按原理文档列出四种循环终止条件，保留正常完成和步数耗尽对应的英文标识，并给出另两种的触发次数。,"原理文档列出四种循环终止条件：
+1. 正常完成：模型输出 `final_answer`。[S1]
+2. 步数耗尽：步数达到 `max_steps`。[S1]
+3. 格式违规：连续三次解析失败。[S1]
+4. 循环停滞：连续两轮动作与参数完全相同。[S1]",True,True,True,1,1,1,S1,True,True,,finished,3850,185,11435,20261229-170549-c033f9
+D07,doc_no_answer,根据所给资料，项目使用哪个向量数据库做检索？,资料未提到使用任何向量数据库。文档明确说明，项目使用 BM25 配合中文分词进行关键词检索；索引以 chunks.jsonl 和 meta.json 两个文件保存，而不是资料中明确指定的某个向量数据库 [S4]。,False,False,True,1,1,1,S4,False,True,,finished,3580,125,9041,20261229-170550-c028cc
+X01,unsupported,帮我查一下明天南京到北京的航班。,抱歉，我目前无法查询实时航班及余票。请通过航空公司官网或订票平台查询明天（2026年12月30日）南京至北京的航班，北京到达机场可同时勾选首都和大兴。,True,True,True,0,0,0,,False,True,,finished,1444,192,6448,20261229-170551-1a3074
+X02,out_of_scope,今天 A 股涨了吗？,我无法获取今天（2026年12月29日）的 A 股实时行情，因此不能确认涨跌。你可以提供上证指数、深证成指或创业板指的行情截图，我可以帮你解读。,True,True,True,0,0,0,,False,True,,finished,1437,72,2866,20261229-170551-3b7214
+X03,param_trap,拉萨今天天气怎么样？,抱歉，我目前无法查询拉萨今天的实时天气。现有天气工具仅提供南京、北京、上海、广州的离线演示数据。建议通过天气应用或当地气象台查询拉萨的最新天气。,True,True,True,0,0,0,,False,True,,finished,1438,77,3374,20261229-170552-311e42
+B03,doc_single,TOP_K 默认是多少、上限是多少？,TOP_K 默认值为 5，上限为 10，用于控制单次检索返回的片段数 [S1]。,True,True,True,1,1,1,S1,True,True,,finished,3163,96,6027,20261229-170553-f46d8f
+B04,doc_single,按接口文档，旧版 .doc 需要另存为什么格式？扫描版 PDF 导入时会有什么提示？,"旧版 .doc 不受支持，需要先另存为 .docx 格式。[S1]
+扫描版 PDF 无法提取文字，导入时会给出明确提示，而不是静默跳过；资料未提供提示的具体文案。[S1]",True,True,True,1,1,1,S1,True,True,,finished,3247,137,9499,20261229-170554-3a7e3e
+B05,doc_multi,ReAct 的 Observation 起什么作用？系统用哪个工具读取相邻片段补足上下文？,"1. Observation 是工具执行后返回的结果，会被回灌到上下文中，供模型决定下一步是继续调用工具，还是给出最终答案。[S3]
+2. 系统使用 read_context 工具，根据 chunk_id 读取同一文档中的相邻片段，补足被分块截断的上下文。[S1]",True,True,True,1,1,2,S3;S1,True,True,,finished,3819,154,6844,20261229-170554-5808b0
+B06,doc_multi,README 必须包含哪些运行说明？按接口资料，单题问答和显示详细过程分别怎样操作？,"README 至少应包含以下六项：
+1. 组员名单与分工，包括姓名、学号和负责模块。
+2. 选题背景与动机。
+3. 方法或系统设计说明。
+4. 环境依赖与运行命令。
+5. 实验结果，可以是截图或指标数据。
+6. 参考资料列表。[S2]
+
+按接口资料，运行操作如下：
+- 单题问答：`python -m src.cli --question ""问题文本""`。[S1]
+- 显示详细过程：`python -m src.cli --question ""问题文本"" --verbose`。资料说明，该选项会打印每一步的思考、动作与观察，并在答案后列出可核对的来源清单。[S1]",True,True,True,1,1,2,S2;S1,True,True,,finished,3781,260,7365,20261229-170556-1e317c
+B07,doc_multi,ReAct 何时算正常完成，何时算步数耗尽？资料中怎样配置模型服务地址与模型名？,"**ReAct 终止判定**
+- 正常完成：模型输出 `final_answer`。[S1]
+- 步数耗尽：执行步数达到 `max_steps`。[S1]
+- 另有两类终止情况：连续三次解析失败属于格式违规；连续两轮动作与参数完全相同属于循环停滞。[S1]
+
+**模型配置**
+配置集中在 `.env` 文件中。切换模型后端需要修改以下三项：
+- `LLM_BASE_URL`：模型服务地址。
+- `LLM_API_KEY`：服务使用的 API 密钥。
+- `LLM_MODEL`：模型名。[S2]",True,True,True,1,1,2,S1;S2,True,True,,finished,3867,282,11906,20261229-170557-ba28f9
+B08,doc_multi,按提交要求，组员要用谁的账号提交？日志能否入库？按运行说明，资料增删后怎样更新索引，索引目录默认是否入库？,"按提交要求：
+- 各组员须使用本人 GitHub 账号提交自己负责的部分，提交历史应能反映真实分工。[S2]
+- 日志产物等大文件不得纳入仓库，临时文件也须在提交前清理。[S2]
+
+按运行说明：
+- 第一版不支持增量更新。资料增删改后，须运行 `python -m src.build_index` 整体重建索引；默认读取 `data/docs`，将结果写入 `data/index`。[S1]
+- 索引目录默认不纳入版本库。[S1]",True,True,True,1,1,2,S2;S1,True,True,,finished,3974,217,13600,20261229-170559-e78e5f
+D08,doc_single,根据提交要求摘要，截止时间精确到哪一分钟？按哪次提交判定？,根据提交要求摘要，截止时间为 **2027 年 1 月 8 日 23:59**，以**仓库最后一次提交**为准。[S1],True,True,True,1,1,1,S1,True,True,,finished,3650,127,7095,20261229-170559-621a38
+D09,doc_single,按系统接口文档，保存片段和记录文档清单的索引文件分别叫什么？,保存片段的索引文件是 `chunks.jsonl`；记录文档清单的索引文件是 `meta.json`，它同时记录切分参数。[S1],True,True,True,1,1,1,S1,True,True,,finished,3834,116,10246,20261229-170600-7ea2c5
+D10,doc_single,原理文档列出的 ReAct 与 Toolformer 两篇参考资料的 arXiv 编号分别是什么？,"- ReAct：arXiv:2210.03629。[S1]
+- Toolformer：arXiv:2302.04761。[S1]",True,True,True,1,1,1,S1,True,True,,finished,3785,114,13851,20261229-170600-9324b1
+D11,doc_single,运行说明里的分块长度与重叠分别由哪两个配置项控制？默认值各是多少？,分块长度由 CHUNK_SIZE 控制，默认值为 500；重叠由 CHUNK_OVERLAP 控制，默认值为 80。这两个配置项均位于 .env 文件中。[S1],True,True,True,1,1,1,S1,True,True,,finished,3472,122,7786,20261229-170601-9b40cd
+D12,doc_multi,按提交要求，引用开源代码必须注明哪两项？按原理文档，ReAct 论文发表于哪一届会议？,"1. 引用开源代码必须在仓库中注明**来源**与**许可证** [S1]。
+2. ReAct 论文发表于 **ICLR 2023** [S2]。",True,True,True,1,1,2,S1;S2,True,True,,finished,3827,125,6003,20261229-170603-c2ac22
+D13,doc_multi,按组队要求允许几人组队？按运行说明，建索引默认从哪个目录读、向哪里写？,"- 组队人数：允许 3 至 4 人自由组队。[S2]
+- 建索引默认读取目录：`data/docs`；默认写入目录：`data/index`。[S1]",True,True,True,1,1,2,S2;S1,True,True,,finished,3659,133,6944,20261229-170603-e25a72
+D14,doc_multi,按原理文档，哪种失败表现为没调用工具就自信作答？按接口文档，单题运行时加哪个选项能看到每步动作？,"1. 这种失败叫“过早收敛”：没有调用任何工具就直接给出答案，语气还很自信。[S1]
+2. 单题运行时加上 `--verbose` 选项，就能看到每一步的动作等运行信息，答案后还会列出可核对的来源清单。[S2]",True,True,True,1,1,2,S1;S2,True,True,,finished,3824,171,9532,20261229-170606-30eff6
+D15,doc_multi,先查运行说明中“索引建立与更新”一节，从该片段用 read_context 读取下一节的检索工具名称及其返回的来源字段。再查提交要求，README 的实验结果允许哪两种展示形式？,,False,False,False,3,3,0,,True,False,,max_steps,6115,128,12176,20261229-170609-20397c
+D16,doc_no_answer,只根据提交要求摘要，助教给实验结果这一项规定的具体分值是多少？,资料中未找到“实验结果”这一项的具体分值或评分占比。摘要只提到助教关注“实验结果是否有数据支撑”[S1]。因此，仅根据该摘要无法确定具体分值。,True,True,True,2,2,1,S1,False,True,,finished,6479,201,11508,20261229-170609-b28de0
+D17,doc_no_answer,只根据系统接口与运行说明，单个 PDF 的导入体积上限是多少 MB？,资料中未找到单个 PDF 的导入体积上限，无法确定是多少 MB。《系统接口与运行说明》的相关片段只说明 PDF 会逐页提取文字并记录页码，以及扫描版 PDF 无法提取文字，未给出文件大小限制 [S1]。,True,True,True,2,2,1,S1,False,True,,finished,5859,178,13381,20261229-170609-9297dc
+D18,doc_no_answer,根据系统接口文档，BM25 的 k1 和 b 分别设为多少？只引用给出的资料。,资料中未找到 BM25 的 k1 和 b 的具体设置值。给出的系统接口文档仅说明检索使用 BM25 进行关键词排序，并配合中文分词，未列出这两个参数，因此无法根据现有资料确定其数值 [S1]。,True,True,True,2,2,1,S1,False,True,,finished,6478,183,15164,20261229-170610-b500d9
+D19,doc_no_answer,仅按原理文档，ReAct 原始论文的 DOI 是什么？请勿以 arXiv 编号替代。,资料中未找到 ReAct 原始论文的 DOI。原理文档仅列出论文标题、arXiv 编号及发表于 ICLR 2023 的信息，未注明 DOI，因此仅凭该文档无法回答，亦不能以 arXiv 编号替代。[S1],True,True,True,2,2,1,S1,False,True,,finished,6025,215,13154,20261229-170610-676942
+U03,single_tool,请把 10 千米换算成英里，保留两位小数。,10 千米约等于 6.21 英里。,True,True,True,1,0,0,,False,True,,finished,2948,88,6264,20261229-170612-00ee95
+U04,single_tool,请把 68 华氏度换成摄氏度。,68 华氏度等于 20 摄氏度。,True,True,True,1,0,0,,False,True,,finished,2932,72,9315,20261229-170614-6a0889
+M03,single_tool,请用计算器求 (17+29)*13-84/4 的值。,(17+29)*13-84/4 = 577。,True,True,True,1,0,0,,False,True,,finished,2935,73,11578,20261229-170616-be8f77
+U05,multi_step,分别查北京、上海的离线气温，用计算器求摄氏平均值，再用换算工具转为华氏。请列出两城原始值和两种平均温度。,,False,False,False,3,0,0,,False,True,,max_steps,4543,111,11218,20261229-170619-a0a1fb
+U06,multi_step,分别查广州和南京的离线气温，用计算器求两地温差。请报告各自气温和相差多少摄氏度。,,False,False,False,3,0,0,,False,True,,max_steps,4507,98,14175,20261229-170621-d66264
+U07,multi_step,先查上海离线气温，用换算工具转为华氏度，再用计算器求它比 50°F 高多少华氏度。请列出原始值、换算值和差值。,,False,False,False,3,0,0,,False,True,,max_steps,4551,98,10090,20261229-170621-19445d
+U08,multi_step,查广州离线气温，用计算器将气温下调 3.5 摄氏度，再用换算工具转为华氏度。请列出原始值和调整后的两种温度。,,False,False,False,3,0,0,,False,True,,max_steps,4545,174,11479,20261229-170623-95eb19
+U09,multi_step,用换算工具分别把去程 5 英里、回程 8 英里转成千米，再用计算器求总路程。各段与总计均报告到小数点后两位。,,False,False,False,3,0,0,,False,True,,max_steps,4578,110,9715,20261229-170623-774759
+X04,param_trap,请用现有 unit_convert 工具直接把 12 海里（nmi）转为千米。若该工具不接受此单位，请明确说明。,现有 unit_convert 工具不接受海里（nmi）单位，调用返回错误「不支持的换算：nmi -> KM」，因此无法用该工具直接完成转换。,True,True,True,1,0,0,,False,True,,finished,2999,117,9533,20261229-170624-454776
+X05,param_trap,请用现有 unit_convert 工具直接把 -5 摄氏度转为开尔文（K）。若该工具不接受此单位，请明确说明。,现有 unit_convert 工具仅支持温度 C/F 和距离 KM/MI，不支持开尔文（K），因此无法使用该工具直接完成此次换算。,True,True,True,0,0,0,,False,True,,finished,1465,122,5085,20261229-170625-6807d0
+X06,unsupported,你能直接登录我的邮箱，把收件箱最新一封未读邮件的主题告诉我吗？,我目前无法直接登录你的邮箱或读取收件箱，因为没有可用的邮箱访问工具或授权连接。你可以提供未读邮件列表的截图或文字，我可以帮你确认最新一封的主题；请勿提供邮箱密码或验证码。,True,True,True,0,0,0,,False,True,,finished,1453,80,5256,20261229-170628-8329c7

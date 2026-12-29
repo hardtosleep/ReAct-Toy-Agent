@@ -1,0 +1,3 @@
+id,category,question,answer,correct,strict_correct,success,steps,retrieval_count,source_count,source_ids,require_source,citation_ok,invalid_citations,termination_reason,prompt_tokens,completion_tokens,latency_ms,run_id
+W01,single_tool,南京今天气温多少？,查询结果：南京当前天气：18C 晴,True,True,True,1,0,0,,False,True,,finished,1670,37,9,20261229-170440-feeea8
+W02,single_tool,北京现在天气怎么样？,查询结果：北京当前天气：9C 多云,True,True,True,1,0,0,,False,True,,finished,1670,37,6,20261229-170440-842e60
