@@ -168,7 +168,17 @@ data/docs/ 或 examples/docs/
      → 程序校验编号是否真实存在，写入轨迹与结果
 ```
 
-第一版为**整体重建索引**，不做增量更新：源文件增删改后必须重新运行 `build_index`。索引目录默认被 `.gitignore` 排除，因为它可以随时重建。
+索引入口支持两种模式：不带参数时**整体重建**；加 `--incremental` 时按文件内容 sha256
+比对，只重新解析新增或改动过的文件，未变文件复用已有片段，`meta.json` 的 `sources` 字段
+保存路径、`doc_id`、指纹与片段数。分块参数、BM25 参数或分词器变了会拒绝增量并提示整体重建，
+避免同一份索引混进两种切分口径。索引目录默认被 `.gitignore` 排除，因为它可以随时重建。
+
+**分块参数为什么保持 500/80 不改**：离线对比 `chunk_size` 300/500/800 × `overlap` 0/80 六组，
+三份示例资料按章节切分后都装得下最小长度，六组产出完全相同的 16 个片段，
+Recall@3 与证据覆盖@3 均为 98.33%、MRR 1.00、平均首命中排名 1。
+这说明**当前资料无法区分参数优劣，不说明 500/80 最优**，所以不加标题加权与同义词扩展，
+也不动冻结后的实验口径。唯一已知缺口是 D15 的一条证据排第 4，
+Agent 可用 `read_context` 与改写查询补足。详见 [检索链路结论与失败归因](docs/retrieval_failure_analysis.md)。
 
 ### 5.5 为什么用 BM25 而不是向量检索
 
@@ -221,9 +231,14 @@ python -m src.build_index --input examples/docs --output data/index
 
 # 导入自己的资料：把文件放进 data/docs 后执行
 python -m src.build_index
+
+# 增量更新：只重建新增或改动过的文件（首次需先整体重建一次以写入指纹）
+python -m src.build_index --incremental
 ```
 
-输出逐文件列出成功/跳过与原因。不支持的类型、旧版 `.doc`、扫描版 PDF 都会给出明确提示，不会静默当作导入成功。
+输出逐文件列出成功/复用/跳过与原因。不支持的类型、旧版 `.doc`、扫描版 PDF 都会给出明确提示，
+不会静默当作导入成功。增量模式额外打印复用/新增/更新/移除计数；
+换分块参数或分词器时会明确拒绝，要求用当前参数整体重建。
 
 ### 6.4 运行
 
@@ -268,6 +283,8 @@ pytest tests/ -q
 | GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-flash` |
 
 切换只改 `.env` 三项，同时设置 `LLM_BACKEND=openai`。评测报告必须注明所用模型与运行日期，否则结果不可比。
+12/22 初测用 `qwen4-max`（第三方中转），12/29 正式实验用 PackyAPI 的 `gpt-6.1-sol`；
+`.env.example` 保留的是初测配置，复现第 7 章数字时须按第 7 章注明的后端另填三项。
 
 ## 7. 实验结果
 
@@ -310,7 +327,7 @@ pytest tests/ -q
 ## 8. 局限性与后续工作
 
 - **检索算法**：BM25 只做词面匹配，同义表达、跨语言提问检索不到。向量检索需要额外依赖与嵌入模型，列入后续工作。
-- **索引更新**：第一版整体重建，资料量大时重建耗时会上升。
+- **索引更新**：支持按文件内容指纹增量重建（`--incremental`），但参数或分词器变化时必须整体重建；`doc_id` 只递增不复用，多次增量后编号会变大。资料量大时整体重建耗时仍会上升。
 - **文件格式**：不支持旧版 `.doc`、扫描件 OCR、图片内容与复杂公式；解析不到正文会报错跳过。
 - **来源校验的边界**：程序只校验「编号是否存在」，不保证答案忠实于原文。编号有效不等于结论正确，这一点在 README 与设计文档中都写明，不做过度承诺。
 - **判定口径**：答案对错用关键词匹配，只能粗粒度衡量，无法区分「答案对但表述差」与「答案错」。
@@ -342,6 +359,7 @@ git clone https://github.com/hardtosleep/ReAct-Toy-Agent.git && cd ReAct-Toy-Age
 pip install -r requirements.txt
 cp .env.example .env                       # 保持 LLM_BACKEND=mock 可离线验证
 python -m src.build_index --input examples/docs --output data/index
+python -m src.build_index --input examples/docs --output data/index --incremental  # 可选：只重建变化文件
 pytest tests/ -q
 python -m src.cli --question "根据资料，项目需要提交哪些内容？" --verbose
 python -m src.run_eval --dataset eval/dataset.jsonl
