@@ -130,5 +130,6 @@ python -m src.build_index --input examples/docs --output data/index
 python -m src.run_eval --dataset eval/dataset.jsonl --max-steps 5 --output results/a1.csv --summary results/a1.md
 ```
 
-`.env`、`results/`、`traces/`、`data/index/` 均已在 `.gitignore` 中排除。
-逐题结果与轨迹不入库，需要时由 D 单独索取。
+`.env`、`results/`、`traces/`、`data/index/` 均已在 `.gitignore` 中排除（`.env` 始终不入库）。
+本页记录的是 12/22 初测；12/29 正式实验的五组逐题结果与 225 条轨迹已由 D 以 `8a96960`
+强制纳入版本库（`git add -f`）作为交付证据，后续日常运行产物仍默认不入库。

@@ -324,7 +324,7 @@ pytest tests/ -q
 
 以固定种子 `20261205` 在每组抽取同样的 9 题，便于跨组配对。五组共 45 条抽查记录，覆盖 9 道不同题目。逐组填写 `results/A*/review_sample.csv` 的 `human_correct`，再按[标注说明](eval/failure_taxonomy.md)独立核查轨迹、仲裁分歧。运行 `python scripts/annotate_failures.py --results-dir results` 生成 `eval/labels.csv` 和 `results/review_summary.md`。空白人工字段不参与一致率和误判率统计。
 
-数据与人工列是否齐备可用 `python scripts/check_review_inputs.py` 检查，三步收尾见[标注收尾操作单](docs/标注收尾操作单.md)。原始 `results/A*/` 与轨迹不入库，人工一致率与误判率待两名组员独立标注后补入本节。
+数据与人工列是否齐备可用 `python scripts/check_review_inputs.py` 检查，收尾步骤见[标注收尾操作单](docs/标注收尾操作单.md)。正式实验原始结果已随 `8a96960` 入库：五组各 45 行逐题结果、45 条抽查记录、225 条轨迹，以及 30 条失败候选主表；`python scripts/build_annotation_worksheet.py` 会把候选轨迹摊成[标注工作表](docs/标注工作表.md)（不含自动判定列），供两位组员独立核查。人工一致率与误判率待两名组员独立标注后补入本节，空白人工字段不参与统计。
 
 ## 8. 局限性与后续工作
 
@@ -365,4 +365,6 @@ python -m src.build_index --input examples/docs --output data/index --incrementa
 pytest tests/ -q
 python -m src.cli --question "根据资料，项目需要提交哪些内容？" --verbose
 python -m src.run_eval --dataset eval/dataset.jsonl
+python scripts/check_review_inputs.py         # 核对实验数据与人工标注列
+python scripts/build_annotation_worksheet.py # 生成 30 条候选的人工标注工作表
 ```
