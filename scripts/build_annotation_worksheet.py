@@ -24,13 +24,14 @@ HEADER = """# 失败候选人工标注工作表
 由 `python scripts/build_annotation_worksheet.py` 从 `eval/labels.csv` 与 `traces/` 自动生成，
 请勿手工编辑本文件；改动候选后重跑脚本即可。
 
-**本表刻意不含 `auto_label` 与 `evidence`。** 两位标注者先读
-[失败分类学](../eval/failure_taxonomy.md)，各自独立判断，再分别填写：
+**本表刻意不含 `auto_label` 与 `evidence`。** 先读
+[失败分类学](../eval/failure_taxonomy.md)，再填写：
 
-- 标注者 1：`eval/labels.csv` 的 `human_label`
-- 标注者 2：`results/reviewer_b.csv` 的 `human_label`（由主表复制得到的空白初稿）
+- 第一遍（Pass 1）：`eval/labels.csv` 的 `human_label`
+- 第二遍（Pass 2）：`results/reviewer_b.csv` 的 `human_label`
 
-分歧由第三人在主表 `arbitration` 列写结论。对原因没把握就留空，不要凑数。
+分歧写入主表 `arbitration` 列。2026-12-29 已由 AI 按两套判据双遍完成并仲裁
+（非两名组员人工独立标注），过程与局限见 [标注记录](标注记录.md)。
 
 """
 
