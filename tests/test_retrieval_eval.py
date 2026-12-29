@@ -6,7 +6,7 @@ import pytest
 
 from src.rag.chunking import Chunk
 from src.rag.retriever import DocIndex
-from src.retrieval_eval import main, map_evidence, run_matrix, score_ranking
+from src.retrieval_eval import main, map_evidence, render_report, run_matrix, score_ranking
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -51,10 +51,10 @@ def test_repository_matrix_is_repeatable_and_maps_every_evidence():
     args = (ROOT / "examples/docs", ROOT / "eval/dataset.jsonl", ROOT / "eval/retrieval_gold.jsonl")
     first = run_matrix(*args)
     assert run_matrix(*args) == first
-    assert first["question_count"] == 6
+    assert first["question_count"] == 20
     assert len(first["configurations"]) == 6
     for config in first["configurations"]:
-        assert len(config["cases"]) == 6
+        assert len(config["cases"]) == 20
         assert all(item["chunk_ids"] for case in config["cases"] for item in case["evidence"])
         assert all(case["id"] != "D07" for case in config["cases"])
 
@@ -63,7 +63,8 @@ def test_missing_annotation_fails_instead_of_shrinking_denominator(tmp_path):
     rows = (ROOT / "eval/retrieval_gold.jsonl").read_text(encoding="utf-8").splitlines()
     gold = tmp_path / "incomplete.jsonl"
     gold.write_text("\n".join(rows[:-1]), encoding="utf-8")
-    with pytest.raises(ValueError, match="缺少 gold.*D06"):
+    missing_id = json.loads(rows[-1])["id"]
+    with pytest.raises(ValueError, match=f"缺少 gold.*{missing_id}"):
         run_matrix(ROOT / "examples/docs", ROOT / "eval/dataset.jsonl", gold)
 
 
@@ -74,8 +75,16 @@ def test_cli_writes_auditable_outputs_and_rejects_shared_path(tmp_path):
     assert main(args) == 0
     result = json.loads(output.read_text(encoding="utf-8"))
     assert result["code_sha256"]["retrieval_eval.py"]
-    assert "不是最终 CP4" in report.read_text(encoding="utf-8")
+    assert result["status"] == "official"
+    assert "正式题集的全部 20 道" in report.read_text(encoding="utf-8")
     before = output.read_bytes()
     args[-1] = str(output)
     assert main(args) == 2
     assert output.read_bytes() == before
+
+
+def test_candidate_questions_are_reported_separately():
+    folder = ROOT / "eval/candidates/retrieval"
+    result = run_matrix(ROOT / "examples/docs", folder / "questions.jsonl", folder / "gold.jsonl")
+    assert result["status"] == "pilot"
+    assert "试跑报告" in render_report(result)

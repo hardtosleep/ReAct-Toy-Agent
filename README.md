@@ -4,7 +4,7 @@
 
 > 2026 大模型技术基础课程大作业 · 南京大学
 
-> 三周排期、关键路径与每人当前任务见 [docs/进度安排.md](docs/进度安排.md)。
+> 正式评测见[第 7 节](#7-实验结果)，分工进展见[每周任务](docs/每周任务.md)，早期计划见[进度安排](docs/进度安排.md)。
 
 ---
 
@@ -34,7 +34,7 @@ RAG（Retrieval-Augmented Generation）在这里的含义很朴素：先从文�
 1. **手写核心循环**。不使用编排框架，循环状态机、prompt 拼接、终止判定、BM25 检索均为自研代码。代价是要自己处理格式容错、异常隔离与索引读写，收益是每个决策点都能单测。
 2. **真正可用的检索层**。不是把几段预设文本塞进常量列表，而是完整实现「解析 → 分块 → 索引 → 检索 → 相邻上下文」链路，支持 `.md` / `.docx` / `.pdf` 三种格式，解析失败会明确报错而不是静默跳过。
 3. **可核对的来源，且由程序校验**。来源编号 `[S1]` 由程序发放，模型只能使用已发出的编号；答案生成后由 `CitationRegistry` 校验，虚构编号单独记录并计入指标（`虚构来源编号数`）。这一条是「来源展示」和「来源可信」的分界线。
-4. **失败模式分类学**。基于真实轨迹标注归纳 10 类失败模式（见 `eval/failure_taxonomy.md`），其中 F8 来源虚构、F9 无来源结论、F10 检索词不当是接入 RAG 后新增的三类。这是本项目最主要的原创数据产出。
+4. **失败模式分类学**。定义 10 类失败模式，用真实轨迹逐条核对（见 `eval/failure_taxonomy.md`），其中 F8 来源虚构、F9 无来源结论、F10 检索词不当是接入 RAG 后新增的三类。程序生成候选标签，双人标注结果单独报告。
 
 ReAct 机制本身引用 Yao 等人 2022 年的论文，本项目将其定位为基线方法；BM25 引用 Robertson & Zaragoza 的经典综述。原创部分在检索接入方式、来源校验、观测与失败分析。
 
@@ -145,7 +145,7 @@ JSON 前后各有一段示例、尾随逗号、`thought` 写在 JSON 外面、`a
 
 实测状态（2026-12-22，`qwen4-max`，113 次真实运行）：JSON 解析失败 0 次、虚构来源编号 0 次。
 也就是说上述容错路径在真实模型上从未被触发，目前只由 `tests/test_agent_loop.py` 覆盖；
-报告里不要把它写成「实测有效」。详见 [消融实验记录](docs/ablation_by_A.md)。
+这组数据来自 [16 题初测](docs/ablation_by_A.md)，与第 7 节的正式实验分开统计。
 
 ### 5.4 文档检索链路
 
@@ -237,20 +237,20 @@ python -m src.cli --question "ReAct 循环包含哪几个阶段？" --verbose
 # 批量评测（生成 results/metrics.csv 与 results/summary.md）
 python -m src.run_eval --dataset eval/dataset.jsonl
 
-# 消融：关检索（对照组没有 RAG），产物路径要分开，否则会覆盖上一组
-python -m src.run_eval --no-retrieval --output results/a5_metrics.csv --summary results/a5.md
-python -m src.run_eval --max-steps 3 --output results/a2_metrics.csv --summary results/a2.md
-python -m src.run_eval --no-few-shot --output results/a4_metrics.csv --summary results/a4.md
-
-# 跑完自动抽样 20% 供人工复核，产出 results/review_sample.csv
-python -m src.run_eval --review-sample 0.2
-
-# 生成失败标注初稿
-python scripts/annotate_failures.py
+# 以下命令分别对应离线冒烟、正式五组、纯检索对比、引用核查与失败候选汇总
+python scripts/run_ablation.py --mock --limit 2
+python scripts/run_ablation.py --workers 8
+python -m src.retrieval_eval
+python scripts/audit_evidence.py
+python scripts/annotate_failures.py --results-dir results
 
 # 单元测试
 pytest tests/ -q
 ```
+
+完整评测需要先建索引，再在本地 `.env` 中配置 `LLM_BACKEND=openai`、服务地址、模型名及该服务对应的密钥。示例文件的地址来自早期第三方实验，切换服务时请同时更换地址和密钥。首次运行建议用 `--limit 1` 和独立输出路径验证单题。真实调用按服务商规则计费。
+
+`scripts/run_ablation.py` 默认串行，`--workers 8` 在每组内最多并行 8 题。每个工作线程独立持有 Agent。真实结果保存在 `results/A1` 至 `results/A5`，模拟结果在 `results/mock`。脚本逐题保存记录，中断后使用同一命令加 `--resume`。若题集、模型、生成参数、提示词或索引内容改变，请指定新的 `--results-dir`。结果中同时保留题目 ID 和运行 ID，便于对应 `traces/<组>/<运行 ID>.jsonl`。请勿提交密钥、完整轨迹或私人文档。
 
 `--verbose` 会打印每一步的思考、动作、观察与检索命中，并在答案后列出可核对的来源：
 
@@ -267,63 +267,45 @@ pytest tests/ -q
 | Qwen | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
 | GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-flash` |
 
-切换只改 `.env` 三项，不改任何业务代码。评测报告必须注明所用模型与运行日期，否则结果不可比。
+切换只改 `.env` 三项，同时设置 `LLM_BACKEND=openai`。评测报告必须注明所用模型与运行日期，否则结果不可比。
 
 ## 7. 实验结果
 
-> 以下数据需在真实模型上跑完后填入。`mock` 后端的结果只用于验证流程通不通，**不作为实验结论**。
+2026 年 12 月 29 日，使用 PackyAPI 的 OpenAI 兼容接口，请求模型 `gpt-6.1-sol`。固定温度 0、单次输出上限 1,024 token、检索前 5 个片段、分块 500 字、重叠 80 字。五组各跑同一份 45 题，每题一次，组内最多 8 题并发。服务端实际路由以服务商记录为准。12 月 22 日的 Qwen 小样本使用了不同的题集和判定规则，另见[初测记录](docs/ablation_by_A.md)。
 
-主指标（运行 `python -m src.run_eval` 后由 `results/summary.md` 自动生成）：
+| 组别 | 关键词通过 | 严格通过 | 严格通过率 | 正常完成 | 引用合规 | 平均工具步数 | 每题 token |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A1 完整配置，5 步 | 44/45 | 44/45 | 97.78% | 45/45 | 20/20 | 1.29 | 4,064.18 |
+| A2 最多 3 步 | 38/45 | 38/45 | 84.44% | 39/45 | 19/20 | 1.27 | 3,790.93 |
+| A3 最多 8 步 | 44/45 | 44/45 | 97.78% | 45/45 | 20/20 | 1.27 | 4,079.53 |
+| A4 关闭示例，5 步 | 45/45 | 45/45 | 100.00% | 45/45 | 20/20 | 1.36 | 2,794.98 |
+| A5 关闭检索，5 步 | 26/45 | 24/45 | 53.33% | 45/45 | 0/20 | 0.60 | 2,300.42 |
 
-| 指标 | 数值 |
-|------|------|
-| 样本数 | 待填（当前 16 题，目标 40+） |
-| 准确率 | 待填 |
-| 循环正常完成率 | 待填 |
-| 平均步数 | 待填 |
-| 平均 token 消耗 | 待填 |
-| 引用有效率 | 待填 |
-| 虚构来源编号数 | 待填 |
+- **检索决定了文档题能否得到有依据的回答。** 20 道必引题中，A1 全部通过关键词检查，A5 只有 B05 通过，且无有效来源。A1 的严格通过率比 A5 高 44.44 个百分点。关检索后无法取得来源编号，因此另外报告两组全题关键词通过率差距 40.00 个百分点。
+- **3 步组有 6 题未输出答案。** D15 依次执行 `search_docs → read_context → search_docs` 后触及上限，来不及生成答案。U05 完成两次天气查询和一次求平均后也被终止，基线还执行了华氏换算。8 步组与 5 步组的通过题数相同。
+- **关闭示例后每题 token 减少约 31.2%。** 五组未出现 JSON 解析失败。A4 多通过的一题 D07 源于拒答措辞差异，单次实验不足以判断提示示例会降低回答质量。
+- **有效编号不能保证证据完整。** 基线 20 题都有有效引用，19 题覆盖全部标注证据。D15 的回答引用了工具清单和提交要求，未引用作为查找起点的索引章节。A5 的 D16 在本题从未发号的情况下引用了 `[S1]`。
 
-消融实验（同一样本集、同一温度、同一模型、同一 max_tokens，产物路径分开写）：
+共记录 225 条轨迹和 479 次有效模型响应，输入 736,356 token、输出 29,996 token。五组筛出 30 条待核查记录，含 6 条步数耗尽、1 条虚构编号、20 条必引题无编号及 3 条关键词漏判候选。多数无编号记录属于关闭检索后的明确拒答。详见[结果与轨迹复核](docs/experiment_review.md)，人工一致率尚待两名组员独立标注。
 
-| 编号 | 变量 | 对照组命令 | 结论 |
-|------|------|------------|------|
-| A1 | 完整配置 | `python -m src.run_eval --summary results/a1.md` | 基线 |
-| A2 | `max_steps=3` | `--max-steps 3` | 待填 |
-| A3 | `max_steps=8` | `--max-steps 8` | 待填 |
-| A4 | 关 few-shot | `--no-few-shot` | 待填 |
-| A5 | 关检索（无 RAG） | `--no-retrieval` | 待填 |
+### 7.1 题集与评分
 
-### 7.1 功能验收（不需要对照实验也必须过）
+[45 题明细](docs/dataset.md)包括单文档 12 题、跨文档 8 题、资料未提供答案 5 题、单工具 8 题、多步 6 题，以及 6 道能力边界题。20 道有资料依据的文档题要求引用。对 5 道无答案题和 6 道能力边界题，答复应明确指出限制。
 
-| 场景 | 验收关注点 | 命令 |
-|------|------------|------|
-| 单文档问答 | 回答与原文一致，来源可定位 | D01 / D02 / D04 |
-| 多文档问答 | 能跨文档检索并整理 | D03 / D06 |
-| 补充上下文 | 能读相邻片段补足信息 | D05、`read_context` |
-| 无答案问题 | 说明资料不足，不编造 | D07 |
-| 格式检查 | docx 段落与表格、md 标题、文本型 pdf | `build_index` 逐文件输出 |
-| 异常情况 | 空目录、扫描 pdf、无效 chunk_id 有明确提示 | `pytest tests/test_rag.py` |
-| 来源校验 | 虚构编号被识别并记录 | `pytest tests/test_agent_loop.py -k fabricated` |
+| 指标 | 规则 |
+|---|---|
+| 关键词通过 | 非空回答须命中全部关键词组，组内用竖线分隔可替代写法。先做 NFKC、大小写及空白归一化，纯数字关键词额外检查数值边界。 |
+| 严格通过 | 关键词通过，没有虚构的来源编号，且需来源的题至少有一个本次发放的编号。 |
+| 引用合规率 | 20 道需来源题中满足上述引用规则的比例，包含未作答的题。 |
+| 证据覆盖 | 将答案实际引用的片段与 [39 条标注证据](eval/retrieval_gold.jsonl) 逐项比对。完整覆盖要求一道题的每条标注都有对应片段。 |
+| 可答题口径 | 沿用初测命名，分母 39 题，排除 6 道 X 系列题，仍包含 5 道资料无答案题。 |
+| 正常完成 | 收到有效的最终回答。正确拒答、错误回答和回答正确均可能正常结束。 |
 
-失败模式分布与典型案例见 `eval/failure_taxonomy.md`。
+### 7.2 误判与复核
 
-### 7.2 判定口径与人工抽查
+关键词匹配可能漏掉同义表达，也可能放过数值对应错误或否定关系错误。来源编号存在也不能证明其支持全部结论。评测后保留原始分数，复核记录单独报告。
 
-判定口径在题集冻结（M2）前定稿，之后不再改动；改了关键词或判定实现，之前跑出的所有数字作废，消融表必须重跑。
-
-| 项 | 规则 |
-|----|------|
-| 判对条件 | 答案包含该题 `expect_keywords` 的**全部**词条 |
-| 归一化 | NFKC 折叠全角、去掉所有空白、统一小写；`１８`与`18`、`南 京`与`南京`视为同一串 |
-| 多写法 | 词条写 `18|十八`，任一命中即算满足该词条 |
-| 来源 | `require_source=true` 的题必须给出至少一个由程序发放的来源编号，编号真伪由 `CitationRegistry` 校验 |
-| 人工抽查 | 每次评测加 `--review-sample 0.2`，人工填 `human_correct` 列，计算误判率 |
-
-**为什么不用 LLM 判官**：判官自己要调模型，成本和随机性都会进入指标，而且判官出错时无法复核。关键词判定粗糙但可复现，代价是**假阴性**——模型答对了但换了说法、不含关键词，会被判错。
-
-**已知偏差方向**：这套口径只会把对的判成错的，很少把错的判成对的。所以报出来的准确率是**下界**，写作时要说明这一点，不要当成精确值。人工抽查的作用就是量化这个偏差：抽查 20%，算出自动判定与人工判定不一致的比例，一并写进本章。
+以固定种子 `20261205` 在每组抽取同样的 9 题，便于跨组配对。五组共 45 条抽查记录，覆盖 9 道不同题目。逐组填写 `results/A*/review_sample.csv` 的 `human_correct`，再按[标注说明](eval/failure_taxonomy.md)独立核查轨迹、仲裁分歧。运行 `python scripts/annotate_failures.py --results-dir results` 生成 `eval/labels.csv` 和 `results/review_summary.md`。空白人工字段不参与一致率和误判率统计。
 
 ## 8. 局限性与后续工作
 
@@ -356,7 +338,7 @@ pytest tests/ -q
 ## 11. 复现命令汇总
 
 ```bash
-git clone <repo-url> && cd ReAct-Toy-Agent
+git clone https://github.com/hardtosleep/ReAct-Toy-Agent.git && cd ReAct-Toy-Agent
 pip install -r requirements.txt
 cp .env.example .env                       # 保持 LLM_BACKEND=mock 可离线验证
 python -m src.build_index --input examples/docs --output data/index
