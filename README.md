@@ -14,7 +14,7 @@
 |------|------|--------|------|----------|----------|
 | 李翔宇 | 241250093 | [hardtosleep](https://github.com/hardtosleep) | A | Agent 核心循环、终止判定、检索工具集成、集成与发布 | `src/agent.py`、`src/termination.py`、`src/tools.py` |
 | 唐一心 | 241250061 | [tang-yixin](https://github.com/tang-yixin) | B | 文档分块、BM25 检索、工具接口与提示词 | `src/rag/chunking.py`、`src/rag/retriever.py`、`src/prompt.py`、`prompts/` |
-| 周浩文 | 241250118 | [Hanixxr](https://github.com/Hanixxr) | C | LLM 客户端、配置、文档解析与索引构建入口 | `src/llm_client.py`、`src/config.py`、`src/rag/loaders.py`、`src/build_index.py` |
+| 周浩文 | 241250118 | [Hanixxr](https://github.com/Wcolumbina) | C | LLM 客户端、配置、文档解析与索引构建入口 | `src/llm_client.py`、`src/config.py`、`src/rag/loaders.py`、`src/build_index.py` |
 | 赵子鸣 | 241250036 | [Morris-Morris-Mo](https://github.com/Morris-Morris-Mo) | D | 轨迹与来源输出、评测框架、实验与文档 | `src/trace.py`、`src/metrics.py`、`src/run_eval.py`、`eval/`、`examples/docs/`、`README.md` |
 
 各角色只在自己的分支提交（`feat/agent-loop` / `feat/retrieval` / `feat/llm-loader` / `feat/eval-docs`），通过 PR 合入 `main`，保证提交记录可对应到人。
